@@ -1,0 +1,444 @@
+package com.astrako.sfzplayer.ui.components
+
+import android.graphics.Paint
+import android.graphics.Typeface
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.astrako.sfzplayer.R
+import kotlin.math.roundToInt
+
+private val WhiteKeyTop = Color(0xFFF4F5F6)
+private val WhiteKeyBottom = Color(0xFFD9DEE4)
+private val WhiteKeyEdge = Color(0xFFB8C0C9)
+private val BlackKeyTop = Color(0xFF171C24)
+private val BlackKeyBottom = Color(0xFF090C11)
+private val KeyboardBed = Color(0xFF06080C)
+private val KeyLabel = Color(0xFF7D8794)
+
+private data class PianoKey(
+    val note: Int,
+    val rect: Rect,
+    val black: Boolean
+)
+
+@Composable
+fun KeyboardDock(
+    visible: Boolean,
+    sustained: Boolean,
+    octave: Int,
+    touchVelocity: Boolean,
+    externalActiveNotes: Set<Int> = emptySet(),
+    onNoteOn: (Int, Int) -> Unit,
+    onNoteOff: (Int) -> Unit,
+    onSustainChange: (Boolean) -> Unit,
+    onOctaveChange: (Int) -> Unit,
+    onToggleVisible: () -> Unit,
+    onHeightChange: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    keyboardHeightDp: Int = 0,
+    compact: Boolean = false,
+    wide: Boolean = false
+) {
+    val accent = MaterialTheme.colorScheme.primary
+    val density = LocalDensity.current
+    val keyHeight = if (keyboardHeightDp <= 0) {
+        if (compact) 118 else 158
+    } else {
+        keyboardHeightDp.coerceIn(72, 320)
+    }
+    val currentKeyHeight by rememberUpdatedState(keyHeight)
+    val currentOnHeightChange by rememberUpdatedState(onHeightChange)
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(if (compact) 38.dp else 42.dp)
+                .padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onToggleVisible, modifier = Modifier.size(34.dp)) {
+                Icon(
+                    imageVector = if (visible) Icons.Rounded.KeyboardArrowDown else Icons.Rounded.KeyboardArrowUp,
+                    contentDescription = stringResource(
+                        if (visible) R.string.keyboard_collapse else R.string.keyboard_expand
+                    ),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Spacer(Modifier.width(2.dp))
+            Text(
+                text = stringResource(R.string.keyboard_octave, octave),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.width(4.dp))
+            IconButton(
+                onClick = { onOctaveChange(-1) },
+                modifier = Modifier.size(30.dp),
+                enabled = octave > 0
+            ) {
+                Icon(
+                    Icons.Rounded.Remove,
+                    contentDescription = stringResource(R.string.keyboard_octave_down),
+                    modifier = Modifier.size(17.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            IconButton(
+                onClick = { onOctaveChange(1) },
+                modifier = Modifier.size(30.dp),
+                enabled = octave < 7
+            ) {
+                Icon(
+                    Icons.Rounded.Add,
+                    contentDescription = stringResource(R.string.keyboard_octave_up),
+                    modifier = Modifier.size(17.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            Surface(
+                modifier = Modifier
+                    .clickable { onSustainChange(!sustained) },
+                shape = RoundedCornerShape(9.dp),
+                color = if (sustained) accent.copy(alpha = 0.16f) else Color.Transparent,
+                contentColor = if (sustained) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp,
+                    if (sustained) accent.copy(alpha = 0.4f) else MaterialTheme.colorScheme.outlineVariant
+                )
+            ) {
+                Text(
+                    text = stringResource(R.string.keyboard_sustain),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (sustained) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                )
+            }
+        }
+        if (visible) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(14.dp)
+                    .pointerInput(Unit) {
+                        detectDragGestures { change, dragAmount ->
+                            change.consume()
+                            val delta = -dragAmount.y / density.density
+                            currentOnHeightChange(
+                                (currentKeyHeight + delta).roundToInt().coerceIn(72, 320)
+                            )
+                        }
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(44.dp)
+                        .height(4.dp)
+                        .background(
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
+                            RoundedCornerShape(50)
+                        )
+                )
+            }
+            PianoKeys(
+                octave = octave,
+                touchVelocity = touchVelocity,
+                externalActiveNotes = externalActiveNotes,
+                onNoteOn = onNoteOn,
+                onNoteOff = onNoteOff,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(keyHeight.dp)
+                    .padding(start = 4.dp, end = 4.dp, bottom = 4.dp),
+                wide = wide
+            )
+        } else {
+            Spacer(Modifier.height(4.dp))
+        }
+    }
+}
+
+@Composable
+private fun PianoKeys(
+    octave: Int,
+    touchVelocity: Boolean,
+    externalActiveNotes: Set<Int>,
+    onNoteOn: (Int, Int) -> Unit,
+    onNoteOff: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    wide: Boolean = false
+) {
+    val baseNote = (octave + 1) * 12
+    val whiteCount = if (wide) 21 else 14
+    val accent = MaterialTheme.colorScheme.primary
+    val activeNotes = remember { mutableStateMapOf<Int, Int>() }
+    val currentTouchVelocity by rememberUpdatedState(touchVelocity)
+    val currentNoteOn by rememberUpdatedState(onNoteOn)
+    val currentNoteOff by rememberUpdatedState(onNoteOff)
+    val labelPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+    }
+    val labelColor = KeyLabel
+
+    fun press(key: PianoKey, position: Offset, height: Float) {
+        val existing = activeNotes[key.note] ?: 0
+        if (existing == 0) {
+            val normalized = ((position.y - key.rect.top) / key.rect.height).coerceIn(0f, 1f)
+            val velocity = if (currentTouchVelocity) {
+                (34f + normalized * 93f).roundToInt().coerceIn(1, 127)
+            } else {
+                100
+            }
+            currentNoteOn(key.note, velocity)
+        }
+        activeNotes[key.note] = existing + 1
+    }
+
+    fun release(key: PianoKey) {
+        val count = activeNotes[key.note] ?: return
+        if (count <= 1) {
+            activeNotes.remove(key.note)
+            currentNoteOff(key.note)
+        } else {
+            activeNotes[key.note] = count - 1
+        }
+    }
+
+    Canvas(
+        modifier = modifier
+            .pointerInput(baseNote, whiteCount) {
+                awaitEachGesture {
+                    val height = size.height.toFloat()
+                    val width = size.width.toFloat()
+                    val keys = layoutKeys(width, height, baseNote, whiteCount)
+                    val held = mutableMapOf<PointerId, PianoKey>()
+
+                    fun keyAt(position: Offset): PianoKey? {
+                        return keys.firstOrNull { it.black && it.rect.contains(position) }
+                            ?: keys.firstOrNull { !it.black && it.rect.contains(position) }
+                    }
+
+                    fun down(change: androidx.compose.ui.input.pointer.PointerInputChange) {
+                        val key = keyAt(change.position)
+                        if (key != null) {
+                            held[change.id] = key
+                            press(key, change.position, height)
+                        }
+                        change.consume()
+                    }
+
+                    val first = awaitFirstDown(requireUnconsumed = false)
+                    down(first)
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        for (change in event.changes) {
+                            if (change.pressed) {
+                                val old = held[change.id]
+                                val key = keyAt(change.position)
+                                if (key == null) {
+                                    if (old != null) {
+                                        release(old)
+                                        held.remove(change.id)
+                                    }
+                                } else if (old == null || old.note != key.note) {
+                                    if (old != null) release(old)
+                                    held[change.id] = key
+                                    press(key, change.position, height)
+                                }
+                            } else {
+                                held.remove(change.id)?.let { release(it) }
+                            }
+                            change.consume()
+                        }
+                        if (event.changes.none { it.pressed }) break
+                    }
+                    held.values.forEach { release(it) }
+                }
+            }
+    ) {
+        val keys = layoutKeys(size.width, size.height, baseNote, whiteCount)
+        val whiteWidth = size.width / whiteCount
+        val corner = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+        drawRoundRect(color = KeyboardBed, cornerRadius = CornerRadius(12.dp.toPx(), 12.dp.toPx()))
+
+        // White keys first, then black keys on top.
+        for (key in keys.filterNot { it.black }) {
+            val active = activeNotes.containsKey(key.note) ||
+                externalActiveNotes.contains(key.note)
+            val rect = Rect(
+                key.rect.left + 1.dp.toPx(),
+                key.rect.top + 3.dp.toPx(),
+                key.rect.right - 1.dp.toPx(),
+                key.rect.bottom - 1.dp.toPx()
+            )
+            drawRoundRect(
+                brush = if (active) {
+                    Brush.verticalGradient(listOf(accent, accent.copy(alpha = 0.72f)))
+                } else {
+                    Brush.verticalGradient(listOf(WhiteKeyTop, WhiteKeyBottom))
+                },
+                topLeft = rect.topLeft,
+                size = rect.size,
+                cornerRadius = corner
+            )
+            drawLine(
+                color = if (active) accent.copy(alpha = 0.9f) else WhiteKeyEdge,
+                start = Offset(rect.left, rect.bottom),
+                end = Offset(rect.right, rect.bottom),
+                strokeWidth = 1.dp.toPx()
+            )
+        }
+        for (key in keys.filter { it.black }) {
+            val active = activeNotes.containsKey(key.note) ||
+                externalActiveNotes.contains(key.note)
+            val rect = Rect(
+                key.rect.left,
+                key.rect.top + 2.dp.toPx(),
+                key.rect.right,
+                key.rect.bottom
+            )
+            drawRoundRect(
+                color = Color.Black.copy(alpha = 0.55f),
+                topLeft = Offset(rect.left, rect.top + 3.dp.toPx()),
+                size = Size(rect.width, rect.height),
+                cornerRadius = corner
+            )
+            drawRoundRect(
+                brush = if (active) {
+                    Brush.verticalGradient(listOf(accent, accent.copy(alpha = 0.6f)))
+                } else {
+                    Brush.verticalGradient(listOf(BlackKeyTop, BlackKeyBottom))
+                },
+                topLeft = rect.topLeft,
+                size = rect.size,
+                cornerRadius = corner
+            )
+            drawRoundRect(
+                color = if (active) Color.White.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.12f),
+                topLeft = Offset(rect.left + 3.dp.toPx(), rect.top + 4.dp.toPx()),
+                size = Size(rect.width - 6.dp.toPx(), 2.dp.toPx()),
+                cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx())
+            )
+        }
+
+        // Octave labels on C keys.
+        labelPaint.color = labelColor.toArgb()
+        labelPaint.textSize = if (whiteWidth > 34.dp.toPx()) 10.sp.toPx() else 8.sp.toPx()
+        for (key in keys.filter { !it.black && it.note % 12 == 0 }) {
+            val label = "C${key.note / 12 - 1}"
+            drawIntoCanvas { canvas ->
+                canvas.nativeCanvas.drawText(
+                    label,
+                    key.rect.center.x,
+                    size.height - 7.dp.toPx(),
+                    labelPaint
+                )
+            }
+        }
+    }
+}
+
+private fun layoutKeys(width: Float, height: Float, baseNote: Int, whiteCount: Int): List<PianoKey> {
+    val keys = mutableListOf<PianoKey>()
+    val whiteWidth = width / whiteCount
+    val blackWidth = whiteWidth * 0.62f
+    val blackHeight = height * 0.62f
+    val whitePcs = setOf(0, 2, 4, 5, 7, 9, 11)
+    var whites = 0
+    var note = baseNote
+    while (whites < whiteCount && note <= 127) {
+        val pc = note % 12
+        if (pc in whitePcs) {
+            keys += PianoKey(
+                note = note,
+                rect = Rect(
+                    whites * whiteWidth,
+                    0f,
+                    (whites + 1) * whiteWidth,
+                    height
+                ),
+                black = false
+            )
+            whites++
+        } else {
+            val centerX = whites * whiteWidth
+            keys += PianoKey(
+                note = note,
+                rect = Rect(
+                    centerX - blackWidth / 2f,
+                    -1.dp.value,
+                    centerX + blackWidth / 2f,
+                    blackHeight
+                ),
+                black = true
+            )
+        }
+        note++
+    }
+    return keys
+}

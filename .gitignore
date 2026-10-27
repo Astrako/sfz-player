@@ -1,0 +1,31 @@
+# Gradle / Kotlin build outputs
+.gradle/
+.kotlin/
+build/
+.cxx/
+.externalNativeBuild/
+app/build/
+app/.cxx/
+
+# Android Studio / IntelliJ
+.idea/
+*.iml
+captures/
+*.hprof
+
+# Local machine configuration (SDK path, signing passwords)
+local.properties
+keystore.properties
+
+# Signing keys — never commit private keys
+*.jks
+*.keystore
+keystore/
+
+# Release binaries (kept in dist/ on disk; track sources and docs in Git)
+*.apk
+*.aab
+
+# OS files
+.DS_Store
+Thumbs.db

@@ -1,0 +1,341 @@
+# SFZ Player 1.2.1
+
+Reproductor de instrumentos **SFZ** y **SoundFont2 (SF2)** para Android, con motor nativo de baja latencia, MIDI USB/Bluetooth, capas/split, MIDI Learn, cadena de efectos, ecualizador maestro, metrónomo, grabador con selector de carpeta y reproducción de grabaciones.
+
+Este directorio contiene el **APK release firmado**, listo para instalar.
+
+| Archivo | Descripción |
+| --- | --- |
+| `sfz-player-1.2.1.apk` | APK universal firmado (arm64-v8a, armeabi-v7a, x86_64) |
+| `sfz-player-1.2.1.apk.sha256` | Suma SHA-256 del APK |
+| `APK-SIGNATURE.txt` | Verificación de firma y huellas del certificado |
+| `APK-INFO.txt` | Paquete, versión, SDK, ABI, permisos y hash |
+
+- **Paquete:** `com.astrako.sfzplayer`
+- **Versión:** 1.2.1 (versionCode 13)
+- **Android mínimo:** 8.0 / API 26
+- **Android objetivo:** 15 / API 35
+- **Firma:** APK Signature Scheme v2, RSA 4096 bits
+- **Certificado SHA-256:** `DE:AF:98:16:86:A6:DF:A6:08:5B:C8:E2:07:37:0F:46:96:74:23:7A:7A:C4:BB:B2:1F:F6:53:F8:87:0B:34`
+
+## Cambios en 1.2.1
+
+- **Volumen del altavoz corregido:** la app podía seleccionar el auricular interno (earpiece) como salida activa cuando Android exponía altavoz y auricular con capacidades parecidas, y además le pasaba ese `deviceId` a Oboe. El resultado era un volumen muy bajo por el altavoz, mientras los auriculares y la grabación sonaban bien. Ahora se prioriza siempre el altavoz para reproducción multimedia y solo se fuerza el `deviceId` en interfaces USB; para el resto de rutas decide Android.
+- Se mantiene todo lo de 1.2.0.
+
+## Cambios en 1.2.0
+
+- **Motor de audio en tiempo real:** la cola de eventos es lock-free y el instrumento se publica mediante una instantánea atómica; el callback ya no copia `shared_ptr` ni espera mutex. Se añaden hints de rendimiento de Android (APDF) cuando están disponibles.
+- **Diagnóstico real de latencia:** se leen los xRuns reales del stream, se mide el callback máximo y el p99, se muestra el modo de compartición, la API, el dispositivo y si el hint está activo, con botón para reiniciar contadores.
+- **Búfer mínimo de 1 burst:** nueva opción **Mínimo** además de Auto/64/128/256. Si el dispositivo reporta dropouts, vuelve automáticamente a Auto.
+- **Render de voces optimizado:** rutas rápidas de lectura, cacheo de coeficientes de filtro, LFOs por tabla, filtro LP/HP/BP, crossfade de bucle y menos ramas por muestra.
+- **Efectos optimizados:** el phaser actualiza coeficientes por bloques y el EQ omite bandas planas. Compilación con LTO.
+- **Multitímbrico:** modo **Layer** (dos instrumentos a la vez) y **Split** (uno por debajo/encima del punto de split), con volumen y transposición independientes para el segundo instrumento.
+- **MIDI Learn:** asigna cualquier CC a corte/resonancia/mezcla de filtro, reverb, delay, drive, chorus, phaser, trémolo, ganancia maestra o bandas de EQ.
+- **Favoritos y setlist:** marca instrumentos como favoritos, ordénalos en un setlist y cámbialos con mensajes MIDI Program Change.
+- **Ajustes por instrumento:** efectos, polifonía, capas máximas, curva de velocidad, velocity táctil y transposición se guardan y restauran por instrumento.
+- **Audio focus:** solicita foco multimedia y detiene las notas durante llamadas o interrupciones, con opción para desactivarlo.
+- **Grabación ampliada:** WAV de 16 bits, 24 bits o 32 bits float; incluir o no el metrónomo; cuenta atrás de 1, 2 o 4 compases.
+- **Compatibilidad:** `loop_crossfade`, filtros de voz LP/HP/BP y LFOs de amplitud/filtro/pitch en SFZ; lectura `sm24` y LFOs básicos de vibrato/modulación en SF2.
+- **Diagnóstico exportable:** genera un informe local con estado del motor, xRuns, tiempos de callback, ajustes, informe de carga y mapa MIDI, y lo comparte.
+- **Calidad:** pruebas nativas del parser y de la lógica de búfer, pruebas unitarias de MIDI/velocidad y workflow de CI.
+- Se mantienen todas las funciones de 1.1.0.
+
+## Cambios en 1.1.2
+
+- **Se revierte la cola de búferes de 1.1.1:** vuelve el comportamiento de 1.1.0. En modo **Auto** se usan dos bursts del hardware con un mínimo de 64 frames; los tamaños manuales (64/128/256) se aplican directamente, sin multiplicarlos por una cola de 16 búferes. Esto recupera la latencia anterior.
+- **Se revierte la polifonía máxima a 128 voces:** el motor, el ajuste de Ajustes → Rendimiento y la reserva física vuelven al rango 8–128 voces (64 por defecto, 192 voces físicas). La polifonía adaptativa sigue protegiendo el margen DSP.
+- Se elimina el deslizador de número de búferes y las claves de configuración asociadas. El resto de funciones de 1.1.0 se mantiene sin cambios.
+
+## Cambios en 1.1.1 (revertidos en 1.1.2)
+
+- **Polifonía ampliada hasta 512 voces:** el motor nativo, la reserva física de voces y el ajuste de Ajustes → Rendimiento admiten ahora de 8 a 512 voces. La polifonía adaptativa sigue protegiendo el margen DSP.
+- **Nueva cola de búferes:** además del tamaño de búfer existente (Auto/64/128/256), se puede elegir el número de búferes de audio entre **2 y 128**, con **16** por defecto. El búfer total es el tamaño de búfer × número de búferes; en modo automático se usa un burst del hardware como base.
+- El estado del motor y el registro nativo muestran ahora el burst, el número de búferes, la capacidad y el tamaño real aplicado.
+- Se mantienen todas las funciones de 1.1.0: selector de carpeta SAF, metrónomo mecánico, siete curvas de velocidad, teclado redimensionable, temas personalizados y reproducción de grabaciones.
+
+## Cambios en 1.1.0
+
+- **Selector de ubicación de grabación:** elige mediante el selector de carpetas de Android (SAF) dónde guardar los WAV y MIDI, o vuelve al almacenamiento de la app. El permiso se conserva entre reinicios y, si la carpeta deja de estar disponible, se usa el almacenamiento de la app como respaldo.
+- **Metrónomo mecánico:** nuevo sonido clásico de relojería, con tick/tock alternado y cuerpo de madera, además de los seis sonidos anteriores (siete en total).
+- **Más curvas de velocidad MIDI:** Muy suave, Suave, Lineal, Dura, Muy dura, Curva S y Fija 100, aplicadas tanto al teclado táctil como a la entrada MIDI.
+- **Teclado/piano redimensionable:** arrastra el tirador situado sobre las teclas para cambiar la altura; se guarda entre sesiones.
+- **Cuatro temas nuevos y tema personalizado:** Ember y Twilight (oscuros), Blossom y Sage (claros), más un editor de tema personalizado con selector de modo claro/oscuro y colores de acento, secundario, fondo y superficie.
+- **Reproducción de grabaciones:** los MIDI se reproducen dentro de la app usando el instrumento actualmente cargado, con barra de progreso y botón de parada. Los WAV se abren directamente en el reproductor de medios predeterminado del teléfono.
+- **Reproductor de grabaciones integrado:** lista combinada de grabaciones en almacenamiento de la app y en la carpeta elegida, con compartir y eliminar.
+- Se mantienen todas las funciones de 1.0.7: ecualizador de 10 bandas, filtro resonante LP/HP/BP, phaser, trémolo y presets de fábrica.
+
+## Cambios en 1.0.7
+
+- **Ecualizador maestro de 10 bandas:** bandas de 31 Hz a 16 kHz con ganancias de −12 a +12 dB, faders táctiles y activación independiente. Se aplica después de reverb y antes del limitador.
+- **Filtro resonante configurable:** filtro de estado variable con modos **paso bajo, paso alto y paso de banda**, corte de 20 Hz a 18 kHz, resonancia (Q de 0,5 a 20) y mezcla. Se coloca después del drive.
+- **Nuevos efectos:** **Phaser** de cuatro etapas con LFO, profundidad y feedback; **Trémolo** con velocidad, profundidad y dispersión estéreo/auto-paneo. Se añaden al drive, chorus, delay y reverb existentes.
+- **Presets nuevos:** *Resonant Sweep*, *Lo-Fi Radio*, *Wide Tremolo* y *Studio EQ*, además de los presets de fábrica anteriores.
+- **Metrónomo configurable:** tempo de 30 a 300 BPM, tap tempo, 1–16 pulsos por compás, subdivisiones de 1/4, 1/8, 1/8T y 1/16, acento del primer pulso, volumen y **seis sonidos** sintetizados (Click, Beep, Madera, Aro, Cencerro y Sintetizador). El click se mezcla después del grabador y no se incluye en las grabaciones de audio.
+- **Grabador opcional de audio y MIDI:** WAV estéreo de 16 bits a la frecuencia del motor y archivos MIDI estándar (SMF, 480 PPQN) con notas, pedales, CC y pitch bend desde el teclado táctil y la entrada MIDI. Ambos se pueden activar por separado. Incluye biblioteca de grabaciones con fecha, tamaño, compartir y eliminar.
+- **Cuatro temas nuevos:** **Ocean** y **Neon** (oscuros), **Forest** y **Sepia** (claros), con lo que la app ofrece diez temas.
+- **Nueva pestaña Estudio:** reúne metrónomo y grabador, con indicador visual de pulso y contador de grabación.
+
+## Cambios en 1.0.6
+
+- **Controles CC MIDI estándar:** además de modulación, volumen, expresión y sustain, se procesan **panorama (CC10)**, **pedal suave (CC67)**, **brillo/cutoff (CC74)**, **resonancia (CC71)** y el **rango de pitch bend por RPN (CC101/100/6/38)**. La pantalla MIDI muestra en vivo volumen, pan, expresión, modulación, brillo, resonancia y pedal suave.
+- **Detección de la salida de audio:** la app consulta las rutas de salida de Android (`AudioDeviceInfo`/`AudioProfile`) y limita las frecuencias de muestreo a las que anuncia el dispositivo activo. En el Samsung A25 con jack integrado solo aparecen hasta **48 kHz**; al conectar una interfaz USB que anuncie **96 kHz** o más, esas opciones aparecen automáticamente. También se muestra el formato PCM (por ejemplo, 16 bits) y la app vuelve a frecuencia automática si se desconecta la interfaz.
+- **Temas adicionales:** además de Sistema, Claro y Oscuro, se añaden **Midnight**, **Nord** y **Sunset**, con selector visual y persistencia.
+- Se mantiene todo lo de 1.0.5: corrección del retrigger/glitch de notas repetidas, pares estéreo SF2 con longitudes distintas, bloqueo DC, afinación SF2, opcodes SFZ ampliados e información del archivo cargado.
+
+## Cambios en 1.0.5
+
+- **Glitch al repetir notas (por ejemplo F7):** al volver a pulsar una tecla, las voces anteriores de esa misma nota/canal se funden brevemente en lugar de acumularse. Antes, pulsaciones rápidas podían llenar el pool de voces, forzar un corte brusco y dejar sonando una cola grave. El robo de voces tampoco corta ya una voz que acaba de empezar a fundirse.
+- **Pares estéreo SF2 con longitudes distintas:** el canal derecho se limita a su propio final en lugar de leer los datos de la siguiente muestra del banco. Esto eliminaba una fuente de glitches y de contenido de otra nota en algunos SoundFonts.
+- **Bloqueo de continua:** un filtro subsónico suave elimina el offset DC de muestras de soundboard/reverse, que podía producir un golpe grave al repetir la nota.
+- **Afinación SF2 corregida:** `coarseTune` (51) y `fineTune` (52) se aplican en sus unidades correctas; antes se usaba por error el offset de bucle (50). La clave raíz de preset ya no se suma a la del instrumento.
+- **Opcodes SFZ ampliados:** `amp_keytrack`, `amp_random`, `amp_velcurve_N`, `pitch_veltrack`, `pitch_random`, `fil_random`, `width`, `delay`, `delay_random`, `rt_decay`, `chance`, `note_polyphony`, `sw_previous`, `loop_until_release`, `trigger=release_key`, `end`/`loop_end` inclusivos y `end=-1` para regiones de silencio/choke. Los opcodes no soportados se muestran en el informe de carga en vez de ignorarse en silencio.
+- **Información del archivo cargado:** nuevo botón de información en la tarjeta del instrumento y en Ajustes. Muestra nombre, ruta completa, formato, tamaño, preset SF2, regiones, muestras, capas por nota, tiempo de carga, opcodes compatibles/no compatibles y avisos.
+
+## Cambios en 1.0.4
+
+- **Corrección del SF2 Garritan CFX:** los generadores de preset se suman ahora al valor del instrumento (o al valor por defecto de SF2), como exige el estándar. Antes un `initialFilterFc` relativo como `-884` se interpretaba como un corte absoluto de ~5 Hz y dejaba el piano prácticamente mudo. También se corrigieron los índices de `sampleModes` (54), `endLoopAddrsCoarseOffset` (50), `scaleTuning` (56) y `exclusiveClass` (57).
+- **Estéreo L/R deduplicado:** los pares de muestras izquierda/derecha de un SF2 generan una sola voz estéreo centrada, en lugar de dos voces duplicadas. Esto reduce carga y evita problemas de fase.
+- **Aviso de capas corregido:** ahora cuenta el máximo de regiones para una combinación concreta de nota y velocidad, no todas las capas de velocidad del instrumento. El aviso de 288 capas ya no aparecerá en fuentes multivelocidad normales.
+- **Compensación de volumen por capas recortadas:** cuando una nota tiene más regiones que el límite de capas, las capas que sí suenan reciben una compensación de energía (hasta +18 dB, limitada por el limitador). La compensación mezcla suma lineal para capas muy correlacionadas y suma RMS para muestras independientes, de modo que un SF2 de 288 capas por nota no se vuelve silencioso solo porque el motor arranque 32. Solo se aplica cuando realmente se han recortado capas.
+- **Diagnóstico de capas:** el motor cuenta las regiones reproducibles, las muestras distintas y las voces que finalmente arranca; la compensación se calcula con esos valores, no con regiones descartadas por velocidad o round-robin.
+- **Nuevo logo:** icono adaptativo con teclado y onda, también usado como marca interna y en la pantalla de arranque.
+- **Modo oscuro corregido:** el tema raíz instala ahora el color de contenido adecuado y los diálogos/superficies personalizadas fijan su color de texto. Se acabaron los títulos y textos negros sobre fondo oscuro.
+- **Reconexión MIDI:** la app recuerda el último dispositivo y vuelve a conectarlo cuando aparece. Si lo desconectas manualmente, deja de reconectarse hasta que lo vuelvas a elegir.
+- **Feedback MIDI en el teclado:** las notas NoteOn/NoteOff del teclado externo iluminan las teclas correspondientes del piano en pantalla, además de sonar; si la nota cae fuera del octave visible, la vista se desplaza automáticamente.
+- **Curva de velocidad MIDI:** la curva seleccionada (Soft/Linear/Hard) se aplica también a la velocity de los mensajes MIDI, no solo al teclado táctil.
+- **Rango de rendimiento:** polifonía y capas máximas por nota hasta **128**, con valores por defecto de 64 y 32. Se ha vuelto a este rango para evitar cargas excesivas en el A25; la polifonía adaptativa sigue protegiendo el margen DSP.
+- Se mantienen el límite configurable de capas, la polifonía adaptativa, la precarga en segundo plano y las optimizaciones de 1.0.3.
+
+## Cambios en 1.0.3
+
+- **Capas máximas por nota configurable:** nuevos ajustes de rendimiento con valor por defecto **32 capas por nota**. En un SF2 que declara 288 regiones para una sola nota, el motor ya no intenta arrancar 128 voces superpuestas; empieza como máximo 32 y mantiene el audio estable. Se puede subir hasta 128 en **Ajustes → Rendimiento**.
+- **Polifonía adaptativa:** el motor mide el tiempo real de cada callback y, si se acerca al límite del búfer, reduce automáticamente el límite efectivo de voces (con fundidos de 4 ms). Cuando la carga baja, vuelve a subir hasta el valor configurado. El límite efectivo y la carga DSP se muestran en Ajustes.
+- **Render de voces más ligero:** se omite la envolvente de filtro en voces sin filtro y el vibrato cuando el mod wheel está a cero. Esto reduce el coste de cada voz en instrumentos SFZ/SF2 normales.
+- **Búfer automático más bajo:** en modo automático se usan 2 bursts en lugar de la capacidad total del stream; el estado muestra el tamaño real.
+- **Precarga en segundo plano:** tras cargar, un hilo de baja prioridad sigue calentando las muestras restantes (hasta 1 GB adicional) y se frena mientras hay voces sonando, para evitar page faults en el callback de audio.
+- **Aviso de capas más claro:** el informe de carga indica cuántas regiones pueden arrancar en una nota y recuerda revisar el límite de capas en Ajustes.
+- Se mantienen las mejoras de 1.0.2: índice de regiones, precarga de muestras, robo de voces con fundido, limitador con headroom y corrección de `originalPitch = 255`.
+
+## Cambios en 1.0.2
+
+- **Polifonía real:** el límite configurado (8–128 voces) ahora se aplica antes de asignar una voz. Antes podían sonar hasta 128 voces aunque el ajuste fuera menor.
+- **Robo de voces sin clicks:** cuando se alcanza la polifonía, la voz retirada se desvanece durante 4 ms mientras la nueva empieza. `Panic`, All Sound Off y el cambio de canal también usan fundido en lugar de cortar la onda en seco.
+- **Índice de regiones:** los SFZ/SF2 con miles de zonas ya no recorren todas las regiones en cada NoteOn/NoteOff. Se indexan por nota al cargar; un SoundFont de más de 20.000 regiones solo comprueba las que pueden sonar en esa tecla. También se limita el número de regiones que una sola nota puede arrancar para evitar bloquear el hilo de audio.
+- **Precarga de muestras:** los WAV/AIFF y las muestras internas de SF2 se precalientan (prefault) al cargar, con un presupuesto de memoria. Esto evita los page faults que provocaban crujidos al pulsar varias teclas nuevas. La barra de carga incluye esta fase.
+- **Render más ligero:** lectura estéreo en una sola pasada, ruta rápida para PCM de 16 bits y float, actualización del filtro por bloques, caché de pitch y flush-to-zero para evitar denormales.
+- **Efectos a demanda:** chorus, delay y reverb se saltan cuando su mezcla está a cero; el LFO del chorus usa tabla en lugar de dos `sin()` por muestra.
+- **Búfer real:** el ajuste de búfer ya no fuerza un callback artificial de 64 frames. Se aplica al tamaño real del stream y se respeta el burst del dispositivo, lo que reduce los xruns.
+- **Limitador:** reducción de ganancia suave antes del saturador, con más headroom, para diminuir la distorsión con acordes densos.
+- **SF2:** se corrige el caso de `originalPitch = 255` (marcador de muestra sin tono), que antes se interpretaba como nota 127 y desafinaba la muestra varias octavas.
+- El informe de carga avisa cuando una sola nota puede arrancar más de 32 regiones (capas pesadas), para poder subir la polifonía o elegir otro preset.
+
+## Cambios en 1.0.1
+
+- Corregida la carga de bibliotecas SFZ que declaran `default_path` dentro de `<control>` (habitual en los pianos de Pianobook, por ejemplo *The Experience – New York S&S Model B*). Antes se ignoraba esa sección y las muestras no se encontraban.
+- Se aceptan rutas con espacios sin comillas (tanto en `sample=` como en `default_path=`) y espacios alrededor del signo `=`.
+- Las muestras se buscan también en carpetas hermanas del `.sfz` y bajo la carpeta raíz del instrumento, con comparación de mayúsculas/minúsculas, por lo que funcionan los paquetes con el `.sfz` en una subcarpeta `SFZ/` y las muestras en `The Experience Samples/`.
+- El mensaje de error de carga incluye ahora el primer detalle disponible (por ejemplo, la ruta de la muestra que no se pudo encontrar).
+- Se admite el final de línea clásico de Mac (CR) además de LF/CRLF.
+- Los SoundFont2 de gran tamaño ya no se rechazan por el antiguo límite de 512 MB; se admite cualquier archivo que quepa en el contenedor RIFF (hasta 4 GB).
+- Se elimina el límite práctico de regiones y el límite de memoria de las muestras SF2: las muestras internas de 16 bits se leen directamente del archivo mapeado, sin expandirlas a `float` en memoria.
+- FLAC, OGG y MP3 se expanden a un archivo temporal mapeado en lugar de la pila de memoria. Así las bibliotecas grandes no pierden muestras por el límite de memoria y todas las notas siguen sonando.
+
+## Instalación
+
+```bash
+adb install -r sfz-player-1.2.1.apk
+```
+
+También puede copiarse el APK al teléfono y abrirlo con un explorador de archivos, permitiendo la instalación desde orígenes desconocidos.
+
+Verificación de integridad:
+
+```bash
+cd dist
+sha256sum -c sfz-player-1.2.1.apk.sha256
+```
+
+El hash actual está en `APK-INFO.txt`. La firma puede comprobarse con:
+
+```bash
+apksigner verify --verbose --print-certs sfz-player-1.2.1.apk
+```
+
+En Android 13 o superior la app solicita permiso de notificaciones. Se usa para mostrar la notificación permanente del motor de audio en segundo plano. Si se deniega, el servicio residente sigue funcionando, pero la notificación puede quedar oculta.
+
+## Funciones
+
+### Instrumentos
+
+- Carga de instrumentos **SFZ v1/v2**: regiones, grupos, master/global, `#include`, `#define`, capas de velocidad, `amp_velcurve`, round-robin, keyswitches y `sw_previous`, release samples, `rt_decay`, bucles con `loop_crossfade`, envelopes de amplitud y filtro, paneo, `width`, volumen, tuning, `delay`, `chance`, `note_polyphony`, filtros de voz LP/HP/BP y LFOs de amplitud/filtro/pitch. Los opcodes no implementados se listan en el informe en vez de ignorarse silenciosamente.
+- Carga de **SoundFont2 (.sf2)**: presets, zonas de preset/instrumento, rangos de tecla y velocidad, capas, muestras mono y estéreo enlazadas, bucles, envelopes de amplitud/filtro, atenuación, paneo, tuning, clase exclusiva, datos `sm24` y LFOs básicos de vibrato/modulación.
+- **Selector de presets SF2** cuando el banco contiene más de uno. Por defecto se elige el preset General MIDI `bank 0 / program 0` si existe; si no, el primer preset reproducible.
+- Formatos de muestra: **WAV, AIFF, FLAC, OGG y MP3**.
+- WAV/AIFF y las muestras internas de SF2 se leen directamente desde el archivo mapeado; FLAC/OGG/MP3 se expanden a un archivo temporal mapeado para no agotar la memoria.
+- Los SF2 se leen desde los bloques `smpl`/`sm24` internos sin copiar el banco completo a memoria.
+- Importación por carpeta (SAF), archivo ZIP o archivo `.sf2` directo. Todo se copia al almacenamiento privado de la app; los originales no se modifican.
+- Instrumento de demostración incluido: piano eléctrico sintetizado, 7 raíces, 2 capas de velocidad y bucles sin cortes.
+- Biblioteca con búsqueda, favoritos, setlist, renombrado, eliminación, recarga y descarga.
+
+### Audio y MIDI
+
+- Motor nativo C++ con **Oboe** y **AAudio** (fallback OpenSL ES) en modo de baja latencia.
+- Frecuencia de muestreo automática o las frecuencias que anuncie la salida activa (normalmente 44.1/48 kHz en el jack integrado y hasta 96/192 kHz en una interfaz USB compatible); tamaño de búfer **Mínimo** (un burst), automático (dos bursts, mínimo 64 frames) o 64/128/256 frames. Si el modo mínimo detecta dropouts, vuelve a Auto. El estado muestra el tamaño real aplicado.
+- Detección de la ruta de salida de Android: altavoz, auriculares con cable, USB, Bluetooth o HDMI, con su frecuencia máxima y formato PCM. La ruta activa se pasa al stream y, si la interfaz se desconecta, la app vuelve a una frecuencia válida automáticamente.
+- Polifonía configurable de 8 a 128 voces y capas máximas por nota de 8 a 128.
+- **Layer/Split:** segundo instrumento con volumen y transposición independientes; en Split se elige la nota de división.
+- MIDI USB y Bluetooth mediante la API MIDI de Android: notas, velocity, pitch bend, mod wheel (CC1), volumen (CC7), panorama (CC10), expresión (CC11), sustain (CC64), pedal suave (CC67), resonancia (CC71), brillo/cutoff (CC74), rango de pitch bend por RPN (CC101/100/6/38), aftertouch de canal/polifónico, Program Change, all-notes-off y all-sound-off.
+- **MIDI Learn:** asigna cualquier CC a parámetros de efectos y guárdalo entre sesiones.
+- **Favoritos y setlist:** los instrumentos marcados se ordenan primero y el setlist responde a Program Change.
+- **Audio focus:** detiene las notas durante llamadas o interrupciones (se puede desactivar).
+- Teclado multitáctil con velocidad por posición vertical, sustain, cambio de octava y plegado.
+- Medidores de nivel, osciloscopio, voces activas, xRuns reales, p99/máximo del callback y diagnóstico exportable.
+
+### Efectos y presets
+
+Cadena en serie: **Filtro → Drive → Phaser → Trémolo → Chorus → Delay → Reverb → EQ → Limitador**.
+
+- Filtro resonante: paso bajo, paso alto o paso de banda; corte, resonancia y mezcla.
+- Drive: mezcla, cantidad y tono.
+- Phaser: mezcla, velocidad, profundidad y feedback.
+- Trémolo: velocidad, profundidad y dispersión estéreo.
+- Chorus: mezcla, velocidad y profundidad.
+- Delay: mezcla, tiempo, feedback, damping y ping-pong.
+- Reverb: mezcla, tamaño, damping, anchura y pre-delay.
+- Ecualizador maestro de 10 bandas (31 Hz–16 kHz, ±12 dB).
+- Ganancia maestra y limitador de salida.
+- Guardado, carga y eliminación de presets de usuario, además de presets de fábrica.
+
+### Metrónomo y grabador
+
+- **Metrónomo:** 30–300 BPM, tap tempo, 1–16 pulsos por compás, subdivisiones 1/4, 1/8, 1/8T y 1/16, acento del primer pulso, volumen y siete sonidos, incluido el **mecánico** con tick/tock.
+- **Grabador de audio opcional:** WAV estéreo de 16 bits, 24 bits o 32 bits float a la frecuencia del motor, capturado después de efectos, EQ y ganancia maestra. El metrónomo se puede incluir opcionalmente y la grabación admite cuenta atrás de 1, 2 o 4 compases.
+- **Grabador MIDI opcional:** archivo SMF de 480 PPQN con notas, CC, pedales y pitch bend de la pantalla y de la entrada MIDI, usando el tempo actual del metrónomo.
+- **Selector de ubicación:** elige cualquier carpeta mediante el selector de documentos de Android (SAF) o usa el almacenamiento privado de la app. La ruta se conserva y los archivos se listan y gestionan desde la pestaña Estudio.
+- **Reproducción:** los MIDI se reproducen dentro de la app con el instrumento cargado (barra de progreso y parada); los WAV se abren en el reproductor de medios predeterminado del teléfono.
+- Indicador visual de pulso, contador de duración y estado de las pistas WAV/MIDI.
+
+### Audio residente con la pantalla apagada
+
+La opción **Ajustes → Audio en segundo plano** (activada por defecto) mantiene el motor vivo mediante:
+
+- Un **Foreground Service** de tipo `mediaPlayback`.
+- Un **PARTIAL_WAKE_LOCK** mientras el instrumento está cargado.
+- Una notificación permanente que abre la app al pulsarla.
+
+Así el proceso conserva prioridad de primer plano, el stream de audio permanece activo y las notas MIDI pueden seguir entrando con la pantalla apagada. El servicio se detiene al descargar el instrumento, al desactivar la opción o al cerrar la tarea desde Recientes.
+
+> Nota de batería: el wake lock mantiene la CPU despierta mientras hay un instrumento cargado. Si no se va a usar MIDI con la pantalla apagada, desactiva «Audio en segundo plano».
+
+### Interfaz
+
+- Material 3, quince temas: **Sistema, Claro, Oscuro, Midnight, Nord, Sunset, Ocean, Forest, Neon, Sepia, Ember, Twilight, Blossom, Sage y Custom**.
+- El tema **Custom** permite elegir modo claro/oscuro y colores de acento, secundario, fondo y superficie con un selector HSV.
+- Nueva pestaña **Estudio** con metrónomo y grabador; navegación inferior en retrato y rail lateral en horizontal.
+- Diseño adaptativo en retrato y horizontal.
+- Teclado/piano persistente, plegable y **redimensionable** arrastrando el tirador sobre las teclas.
+- Idiomas: **inglés** y **español**.
+- Sin permisos de red, sin telemetría y sin publicidad.
+
+## Importación
+
+1. **Carpeta:** selecciona una carpeta que contenga el `.sfz` y sus muestras, o una carpeta con un `.sf2`.
+2. **Archivo:** selecciona un `.zip` con la estructura del instrumento o un `.sf2` autocontenido.
+3. La app copia todo a `files/instruments/<uuid>/` y crea/actualiza `files/library.json`.
+4. Los `.sfz` con varias posiciones de micrófono aparecen como instrumentos separados.
+5. Los archivos `.sf2` se tratan como un instrumento con todos sus presets accesibles desde el selector.
+
+## Limitaciones conocidas
+
+- **SF2:** se admiten los bloques `smpl` y `sm24`; se aplican LFOs básicos de vibrato/modulación a pitch, filtro y volumen. Los moduladores completos, envíos internos de chorus/reverb y algunos generadores avanzados del estándar siguen sin implementarse. Se implementan las partes habituales para que el instrumento sea reproducible y expresivo.
+- **SF2:** el preset inicial es el GM `bank 0 / program 0` o el primero reproducible; los demás se eligen desde el selector.
+- **SFZ:** subconjunto práctico de v1/v2; los opcodes avanzados que aún no se implementan (por ejemplo `loop_crossfade`, envíos de efectos o LFOs) se ignoran y aparecen en el informe de carga junto con la lista de opcodes compatibles.
+- Solo se implementa filtro paso-bajo en las voces del sampler (`fil_type` de SFZ); el filtro resonante maestro de la pestaña Efectos ofrece paso bajo, paso alto y paso de banda.
+- **Grabación:** el audio se guarda como WAV PCM de 16/24 bits o float de 32 bits y el MIDI como SMF de 480 PPQN usando el tempo actual del metrónomo. La grabación se detiene si se reinicia el motor de audio o cambia la ruta de salida. Los archivos se guardan en la carpeta elegida mediante SAF o en el almacenamiento externo privado de la app. El metrónomo se puede incluir opcionalmente. El límite práctico del WAV es de 4 GB.
+- **Reproducción MIDI:** se usa el instrumento cargado en ese momento y los eventos se envían al motor nativo. Los cambios de programa del archivo no cargan automáticamente otro instrumento.
+- **Reproducción de audio:** depende de que Android tenga instalado un reproductor que acepte `audio/wav`; se abre con el reproductor predeterminado del sistema.
+- **Ecualizador:** las diez bandas usan filtros peaking con Q fijo; no es un ecualizador paramétrico completo con frecuencia y Q ajustables por banda.
+- El metrónomo usa sonidos sintetizados en el motor nativo; no carga samples externos.
+- La precarga de muestras usa un presupuesto de memoria (256 MB de muestras completas, 96 MB de ataques y 64 MB de bucles). En bibliotecas mayores, la primera nota de una muestra no precargada aún puede tardar en calentar páginas; el resto se lee bajo demanda.
+- En instrumentos con capas muy pesadas (más de 32 regiones para una misma nota), el informe de carga muestra un aviso. El ajuste **Capas máximas por nota** (32 por defecto) recorta las capas sobrantes para no bloquear el hilo de audio; puedes subirlo hasta 128 si el instrumento realmente necesita más.
+- La polifonía adaptable puede reducir temporalmente el límite efectivo de voces si el dispositivo se acerca al límite del búfer. El valor efectivo y la carga DSP se muestran en Ajustes → Rendimiento.
+- La detección de frecuencias de una interfaz USB depende de que Android exponga sus capacidades mediante `AudioDeviceInfo`/`AudioProfile`. Si el hub no las anuncia o el sistema lo trata como una salida analógica, la app no puede inferir un máximo superior al de la ruta activa. En ese caso, `adb logcat -s SfzAudioRoute` muestra la ruta, el máximo y las frecuencias detectadas.
+- El APK se ha probado en un emulador x86_64 Android 15. Las ABI ARM se compilan y empaquetan, pero no se han probado en hardware físico en este entorno.
+- No se solicita audio focus; el instrumento se mezcla con el audio del sistema.
+
+## Compilación
+
+Herramientas usadas:
+
+- JDK 17
+- Gradle 8.9
+- Android SDK 35 / Build Tools 35.0.0
+- Android NDK 27.2.12479018
+- CMake 3.22.1
+
+```bash
+export JAVA_HOME=/home/astrako/android-dev/jdk-17.0.21+9
+export ANDROID_HOME=/home/astrako/android-dev/sdk
+
+/home/astrako/android-dev/gradle-8.9/bin/gradle :app:assembleDebug --no-daemon
+/home/astrako/android-dev/gradle-8.9/bin/gradle :app:assembleRelease --no-daemon
+```
+
+El APK release se firma con la configuración de `keystore.properties` y el almacén `keystore/sfz-player-release.jks`.
+
+> **Seguridad:** el keystore y sus credenciales se incluyen en el proyecto para que esta entrega sea reproducible. Para publicar en producción, genera un keystore nuevo, guárdalo fuera del repositorio y no distribuyas `keystore.properties`.
+
+## Estructura del proyecto
+
+```text
+app/src/main/cpp/            Motor nativo: Oboe, sampler, parser SFZ/SF2, voz, filtros, efectos
+app/src/main/java/.../audio/ NativeEngine + foreground service
+app/src/main/java/.../ui/    Compose: pantallas, teclado, diálogos, tema
+app/src/main/java/.../library/ Importación y biblioteca
+app/src/main/java/.../preset/  Presets de efectos
+app/src/main/java/.../recording/ Grabador MIDI y almacenamiento de grabaciones
+app/src/main/assets/demo/    Instrumento de demostración
+keystore/                    Keystore de release
+dist/                        APK firmado y documentación
+tools/generate_demo.py       Generador del instrumento demo
+```
+
+## Pruebas realizadas
+
+- Arranque limpio, onboarding y permiso de notificaciones.
+- Instalación del instrumento demo y reproducción con el teclado.
+- Importación de ZIP y de SF2 directo desde el selector de archivos.
+- SF2 de prueba: **GeneralUser GS v1.471** (269 presets). Carga del preset GM de piano (200 regiones, 17 muestras), cambio a Marimba mediante el selector y reproducción.
+- Cambio de preset, recarga y restauración del último instrumento tras reiniciar.
+- Carga de un SFZ de prueba con `<control> default_path`, rutas con espacios y el `.sfz` en una subcarpeta distinta de las muestras (3 regiones, 2 muestras) en las variantes debug y release.
+- Efectos, persistencia de ajustes y guardado de presets.
+- Rotación retrato/horizontal con rail lateral y navegación inferior.
+- Pruebas nativas del cargador: SF2 de 520 MB y de 25.000 regiones, muestras estéreo enlazadas, y FLAC (16 y 24 bits), OGG y MP3 cargados con un presupuesto de memoria mínimo sin omitir ninguna muestra.
+- Temas claro y oscuro; español e inglés.
+- Servicio en primer plano y wake lock con la pantalla apagada; proceso vivo y estado `FGS` confirmado con `dumpsys`.
+- Firma verificada con `apksigner`; instalación del APK release en Android 15.
+- 1.0.4: compilación release para arm64-v8a, armeabi-v7a y x86_64, verificación de firma y comprobación de índices de regiones, precarga, límite de capas, polifonía adaptativa y compensación de volumen por capas. La validación auditiva final debe hacerse en el dispositivo físico (A25).
+- 1.0.4: probado con el SF2 **Garritan CFX Concert Grand Lite** (162 MB, 20.064 regiones): carga como 10.032 regiones tras deduplicar los pares L/R, 88 muestras, 1 capa real por nota/velocidad, sin aviso de capas, y reproduce con señal en ambos medidores.
+- 1.0.5: repetición rápida de F7 en el mismo SF2 (20 pulsaciones) sin cortes, sin bloqueo del hilo de audio y con 0 voces residuales al cabo de un segundo; diálogo de información con formato, tamaño, ruta, preset, regiones, muestras, capas, tiempo de carga y opcodes verificado en el emulador. También probado un SFZ con los nuevos opcodes (`amp_velcurve`, `delay`, `width`, `chance`, `note_polyphony`, etc.) y aviso de opcodes no soportados.
+- 1.0.6: detección de la ruta de salida en emulador (48 kHz, sin opción de 96), selector dinámico de frecuencias, paneo por CC10 comprobado en el motor de voces (canal izquierdo/derecho), tarjeta de controles CC en vivo y los tres temas nuevos (Midnight, Nord y Sunset) verificados en la interfaz. La prueba con una interfaz USB de 96 kHz debe hacerse en el A25 con el hub conectado.
+- 1.0.7: verificación de la nueva pestaña Estudio en el emulador Android 15: metrónomo activado con indicador de pulso, grabación simultánea WAV + MIDI con una nota del teclado, archivos válidos (WAV 48 kHz estéreo PCM de 16 bits de 5,46 s y SMF tipo 0 de 480 PPQN), listado de grabaciones, compartir mediante FileProvider, borrado con confirmación, faders del ecualizador de 10 bandas, conmutación LP/HP/BP, activación de phaser/trémolo y temas Ocean y Sepia. También se comprobó que el SMF exportado usa el tempo del metrónomo (138 BPM) y se ejecutó una prueba nativa de 400 bloques con todos los efectos al máximo (sin NaN/infinitos), los tres modos del filtro y 500 bloques de metrónomo. La escucha final debe hacerse en el dispositivo físico.
+- 1.1.0: verificación en emulador Android 15 del selector SAF (carpeta `Download/SfzPlayer`), grabación WAV + MIDI en la carpeta elegida y en el almacenamiento de la app, extensión `.mid` correcta, reproducción MIDI interna con el instrumento cargado (1 voz activa confirmada), apertura de WAV en el reproductor de medios del sistema (YouTube Music), teclado redimensionable con persistencia (213 dp), siete curvas de velocidad, sonido mecánico del metrónomo, temas Ember/Twilight/Blossom/Sage y editor de tema personalizado en claro y oscuro. También se ejecutó una prueba nativa específica del metrónomo mecánico (sin NaN y con energía de salida).
+- 1.2.1: corregida la selección de salida integrada. Se prioriza el altavoz sobre el auricular interno y solo se fuerza `deviceId` para USB; el resto de rutas las decide Android. Verificado el arranque en emulador con la misma configuración de motor.
+- 1.2.0: comprobado en emulador Android 15: arranque del motor con AAudio, instrumento demo cargado en el slot principal y en el secundario, modo **Layer** con 2 voces por tecla y medidores activos, favoritos/setlist, selector de segundo instrumento, ajustes por instrumento, opción de búfer **Mínimo** con vuelta automática a Auto al detectar xRuns, estadísticas reales (xRuns, p99/máximo del callback, modo de compartición y hint activo), formatos de grabación 16/24/float y cuenta atrás. Las pruebas nativas de búfer y del parser SFZ (`loop_crossfade`, `fil_type`, LFOs) y las pruebas unitarias de MIDI/velocidad pasan. La comprobación auditiva final debe hacerse en el dispositivo físico.
+- 1.1.2: compilación release correcta para las tres ABI. Se verificó en el binario nativo que el modo automático vuelve a dos bursts (mínimo 64 frames), que no existe la cola configurable de búferes y que la polifonía queda limitada a 128 voces con una reserva física de 192. La comprobación auditiva de latencia debe hacerse en el dispositivo físico.
+- 1.1.1: comprobado en emulador Android 15 que el ajuste de búferes se aplica al stream (`buffers=16` → `buffer=4360` con capacidad máxima del emulador; `buffers=2` → `buffer=1920`) y que el deslizador de polifonía permite valores hasta 512 (probado 496 voces). Compilación release correcta para las tres ABI. Esta configuración se revirtió en 1.1.2 por el aumento de latencia.
+
+## Créditos y licencias
+
+- [Oboe](https://github.com/google/oboe) — Apache License 2.0.
+- [dr_libs](https://github.com/mackron/dr_libs) (WAV/FLAC/MP3) — dominio público / MIT.
+- [stb_vorbis](https://github.com/nothings/stb) — dominio público / MIT.
+- Jetpack Compose, AndroidX y Material 3 — Apache License 2.0.
+- El instrumento de demostración se genera con `tools/generate_demo.py` y es original para este proyecto.
+
+## English quick reference
+
+SFZ Player 1.2.1 is a signed Android sampler for **SFZ** and **SoundFont2** instruments. It uses a native Oboe low-latency engine with a lock-free audio event queue, atomic instrument snapshots and Android performance hints. It supports WAV/AIFF/FLAC/OGG/MP3 samples, USB/Bluetooth MIDI, an SF2 preset picker, dual-instrument Layer/Split performance, MIDI Learn, favorites/setlist with Program Change, per-instrument settings, a serial effects chain with a 10-band master EQ and a resonant multimode filter, phaser, tremolo, chorus, delay and reverb, effect presets, a configurable metronome with seven sounds including a mechanical tick-tock, seven velocity curves, a resizable on-screen piano, and optional 16/24-bit or 32-bit-float WAV + MIDI recording to app storage or any SAF folder (with optional metronome and count-in). Polyphony is configurable from 8 to 128 voices; the buffer can be Minimum (one burst), Auto (two bursts) or 64/128/256 frames, with automatic fallback if the device reports dropouts. MIDI recordings play in-app with the loaded instrument; WAV recordings open in the default media player. The adaptive English/Spanish Material 3 UI includes fifteen themes plus a custom accent/background/surface editor. Background audio is kept alive by a mediaPlayback foreground service plus a partial wake lock, so MIDI and the audio engine remain available with the screen off (can be disabled in Settings). Install with `adb install -r sfz-player-1.2.1.apk` on Android 8.0+.
+
+The release APK is signed with the included demo keystore. Replace the keystore before production distribution.

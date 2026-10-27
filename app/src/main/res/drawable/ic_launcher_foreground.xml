@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Soft shadow behind the keycap -->
+    <path
+        android:fillColor="#162033"
+        android:pathData="M40,20 H68 A22,22 0 0 1 90,42 V68 A22,22 0 0 1 68,90 H40 A22,22 0 0 1 18,68 V42 A22,22 0 0 1 40,20 Z" />
+    <!-- Piano keycap -->
+    <path
+        android:fillColor="#F4F7FB"
+        android:pathData="M38,24 H70 A14,14 0 0 1 84,38 V70 A14,14 0 0 1 70,84 H38 A14,14 0 0 1 24,70 V38 A14,14 0 0 1 38,24 Z" />
+    <!-- Black keys -->
+    <path
+        android:fillColor="#101827"
+        android:pathData="M34,28 H42 V57 H34 Z" />
+    <path
+        android:fillColor="#101827"
+        android:pathData="M49,28 H57 V57 H49 Z" />
+    <path
+        android:fillColor="#101827"
+        android:pathData="M64,28 H72 V57 H64 Z" />
+    <!-- White key separators -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#CBD5E1"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:pathData="M42,58 V78 M57,58 V78 M72,58 V78" />
+    <!-- Mint waveform across the white keys -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#16A394"
+        android:strokeWidth="3.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M30,68 L38,68 L42,61 L47,75 L52,65 L57,71 L62,63 L67,68 L78,68" />
+    <!-- Brass accent -->
+    <path
+        android:fillColor="#F0BE8A"
+        android:pathData="M77,33 A4,4 0 1,1 76.99,33 Z" />
+</vector>

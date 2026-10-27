@@ -1,0 +1,97 @@
+// Aurora Keys - bundled demo instrument for SFZ Player.
+// Original synthesized samples. Six roots, two velocity layers,
+// seamless sustain loops and a soft electric-piano character.
+<control>
+default_path=samples/
+<global>
+ampeg_attack=0.003
+ampeg_hold=0.02
+ampeg_decay=0.9
+ampeg_sustain=62
+ampeg_release=0.55
+ampeg_veltrack=55
+loop_mode=loop_continuous
+
+<region> sample=aurora_C2_soft.wav
+ key=36 pitch_keycenter=36
+ lokey=36 hikey=42
+ lovel=1 hivel=78
+ loop_start=59986 loop_end=117276
+
+<region> sample=aurora_C2_hard.wav
+ key=36 pitch_keycenter=36
+ lokey=36 hikey=42
+ lovel=79 hivel=127
+ loop_start=59986 loop_end=117276
+
+<region> sample=aurora_G2_soft.wav
+ key=43 pitch_keycenter=43
+ lokey=43 hikey=47
+ lovel=1 hivel=78
+ loop_start=59850 loop_end=117000
+
+<region> sample=aurora_G2_hard.wav
+ key=43 pitch_keycenter=43
+ lokey=43 hikey=47
+ lovel=79 hivel=127
+ loop_start=59850 loop_end=117000
+
+<region> sample=aurora_C3_soft.wav
+ key=48 pitch_keycenter=48
+ lokey=48 hikey=54
+ lovel=1 hivel=78
+ loop_start=59649 loop_end=116939
+
+<region> sample=aurora_C3_hard.wav
+ key=48 pitch_keycenter=48
+ lokey=48 hikey=54
+ lovel=79 hivel=127
+ loop_start=59649 loop_end=116939
+
+<region> sample=aurora_G3_soft.wav
+ key=55 pitch_keycenter=55
+ lokey=55 hikey=59
+ lovel=1 hivel=78
+ loop_start=59625 loop_end=117000
+
+<region> sample=aurora_G3_hard.wav
+ key=55 pitch_keycenter=55
+ lokey=55 hikey=59
+ lovel=79 hivel=127
+ loop_start=59625 loop_end=117000
+
+<region> sample=aurora_C4_soft.wav
+ key=60 pitch_keycenter=60
+ lokey=60 hikey=66
+ lovel=1 hivel=78
+ loop_start=59657 loop_end=116948
+
+<region> sample=aurora_C4_hard.wav
+ key=60 pitch_keycenter=60
+ lokey=60 hikey=66
+ lovel=79 hivel=127
+ loop_start=59657 loop_end=116948
+
+<region> sample=aurora_G4_soft.wav
+ key=67 pitch_keycenter=67
+ lokey=67 hikey=71
+ lovel=1 hivel=78
+ loop_start=59551 loop_end=116842
+
+<region> sample=aurora_G4_hard.wav
+ key=67 pitch_keycenter=67
+ lokey=67 hikey=71
+ lovel=79 hivel=127
+ loop_start=59551 loop_end=116842
+
+<region> sample=aurora_C5_soft.wav
+ key=72 pitch_keycenter=72
+ lokey=72 hikey=84
+ lovel=1 hivel=78
+ loop_start=59556 loop_end=116844
+
+<region> sample=aurora_C5_hard.wav
+ key=72 pitch_keycenter=72
+ lokey=72 hikey=84
+ lovel=79 hivel=127
+ loop_start=59556 loop_end=116844

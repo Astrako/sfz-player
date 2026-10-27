@@ -1,0 +1,384 @@
+package com.astrako.sfzplayer.settings
+
+import android.content.Context
+import android.content.SharedPreferences
+import com.astrako.sfzplayer.model.EffectsState
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
+import kotlin.math.pow
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
+
+enum class VelocityCurve {
+    VerySoft,
+    Soft,
+    Linear,
+    Hard,
+    VeryHard,
+    SCurve,
+    Fixed;
+
+    fun apply(velocity: Int): Int {
+        if (velocity <= 0) return 0
+        val normalized = velocity.coerceIn(1, 127) / 127f
+        val shaped = when (this) {
+            VerySoft -> normalized.pow(0.25f)
+            Soft -> sqrt(normalized)
+            Linear -> normalized
+            Hard -> normalized * normalized
+            VeryHard -> normalized * normalized * normalized
+            SCurve -> normalized * normalized * (3f - 2f * normalized)
+            Fixed -> 100f / 127f
+        }
+        return (shaped * 127f).roundToInt().coerceIn(1, 127)
+    }
+}
+
+enum class ThemeMode {
+    System,
+    Dark,
+    Light,
+    Midnight,
+    Nord,
+    Sunset,
+    Ocean,
+    Forest,
+    Neon,
+    Sepia,
+    Ember,
+    Twilight,
+    Blossom,
+    Sage,
+    Custom
+}
+
+enum class MetronomeSound(val nativeIndex: Int) {
+    Click(0),
+    Beep(1),
+    Wood(2),
+    Rim(3),
+    Cowbell(4),
+    Synth(5),
+    Mechanical(6)
+}
+
+data class CustomThemeColors(
+    val dark: Boolean = true,
+    val primary: Int = 0xFF78E0CB.toInt(),
+    val secondary: Int = 0xFFF0BE8A.toInt(),
+    val background: Int = 0xFF090B10.toInt(),
+    val surface: Int = 0xFF0F131B.toInt()
+)
+
+data class MidiMapping(
+    val controller: Int,
+    val target: String
+)
+
+data class InstrumentProfile(
+    val effectsJson: String = "",
+    val polyphony: Int = 64,
+    val maxLayersPerNote: Int = 32,
+    val velocityCurve: VelocityCurve = VelocityCurve.Linear,
+    val touchVelocity: Boolean = true,
+    val transpose: Int = 0
+)
+
+data class AppSettings(
+    val sampleRate: Int = 0,
+    val bufferFrames: Int = 0,
+    val midiChannel: Int = 0,
+    val pitchBendRange: Int = 2,
+    val velocityCurve: VelocityCurve = VelocityCurve.Linear,
+    val touchVelocity: Boolean = true,
+    val polyphony: Int = 64,
+    val maxLayersPerNote: Int = 32,
+    val lastMidiDeviceId: String? = null,
+    val keepScreenOn: Boolean = true,
+    val backgroundAudio: Boolean = true,
+    val theme: ThemeMode = ThemeMode.System,
+    val lastInstrumentId: String? = null,
+    val metronomeBpm: Int = 120,
+    val metronomeBeatsPerBar: Int = 4,
+    val metronomeSubdivision: Int = 1,
+    val metronomeVolume: Float = 0.8f,
+    val metronomeSound: MetronomeSound = MetronomeSound.Click,
+    val metronomeAccent: Boolean = true,
+    val recordAudio: Boolean = true,
+    val recordMidi: Boolean = true,
+    val recordMetronome: Boolean = false,
+    val recordingFormat: Int = 0,
+    val recordCountInBars: Int = 0,
+    val recordingTreeUri: String? = null,
+    val keyboardHeightDp: Int = 0,
+    val customTheme: CustomThemeColors = CustomThemeColors(),
+    val performanceMode: Int = 0,
+    val primaryTranspose: Int = 0,
+    val secondaryInstrumentId: String? = null,
+    val splitNote: Int = 60,
+    val secondaryVolumeDb: Float = 0f,
+    val secondaryTranspose: Int = 0,
+    val audioFocus: Boolean = true,
+    val perInstrumentSettings: Boolean = true,
+    val favoriteIds: List<String> = emptyList(),
+    val setlistIds: List<String> = emptyList(),
+    val midiMappings: List<MidiMapping> = emptyList()
+)
+
+class SettingsRepository(context: Context) {
+    private val prefs: SharedPreferences =
+        context.getSharedPreferences("sfz_player_settings", Context.MODE_PRIVATE)
+    private val _settings = MutableStateFlow(load())
+    val settings: StateFlow<AppSettings> = _settings.asStateFlow()
+
+    private fun load(): AppSettings = AppSettings(
+        sampleRate = prefs.getInt(KEY_SAMPLE_RATE, 0),
+        bufferFrames = prefs.getInt(KEY_BUFFER_FRAMES, 0),
+        midiChannel = prefs.getInt(KEY_MIDI_CHANNEL, 0),
+        pitchBendRange = prefs.getInt(KEY_PITCH_BEND, 2),
+        velocityCurve = runCatching {
+            VelocityCurve.valueOf(prefs.getString(KEY_VELOCITY_CURVE, VelocityCurve.Linear.name)!!)
+        }.getOrDefault(VelocityCurve.Linear),
+        touchVelocity = prefs.getBoolean(KEY_TOUCH_VELOCITY, true),
+        polyphony = prefs.getInt(KEY_POLYPHONY, 64).coerceIn(8, 128),
+        maxLayersPerNote = prefs.getInt(KEY_MAX_LAYERS_PER_NOTE, 32).coerceIn(1, 128),
+        lastMidiDeviceId = prefs.getString(KEY_LAST_MIDI_DEVICE, null),
+        keepScreenOn = prefs.getBoolean(KEY_KEEP_SCREEN_ON, true),
+        backgroundAudio = prefs.getBoolean(KEY_BACKGROUND_AUDIO, true),
+        theme = runCatching {
+            ThemeMode.valueOf(prefs.getString(KEY_THEME, ThemeMode.System.name)!!)
+        }.getOrDefault(ThemeMode.System),
+        lastInstrumentId = prefs.getString(KEY_LAST_INSTRUMENT, null),
+        metronomeBpm = prefs.getInt(KEY_METRONOME_BPM, 120).coerceIn(30, 300),
+        metronomeBeatsPerBar = prefs.getInt(KEY_METRONOME_BEATS, 4).coerceIn(1, 16),
+        metronomeSubdivision = prefs.getInt(KEY_METRONOME_SUBDIVISION, 1).coerceIn(1, 4),
+        metronomeVolume = prefs.getFloat(KEY_METRONOME_VOLUME, 0.8f).coerceIn(0f, 1f),
+        metronomeSound = runCatching {
+            MetronomeSound.valueOf(
+                prefs.getString(KEY_METRONOME_SOUND, MetronomeSound.Click.name)!!
+            )
+        }.getOrDefault(MetronomeSound.Click),
+        metronomeAccent = prefs.getBoolean(KEY_METRONOME_ACCENT, true),
+        recordAudio = prefs.getBoolean(KEY_RECORD_AUDIO, true),
+        recordMidi = prefs.getBoolean(KEY_RECORD_MIDI, true),
+        recordMetronome = prefs.getBoolean(KEY_RECORD_METRONOME, false),
+        recordingFormat = prefs.getInt(KEY_RECORDING_FORMAT, 0).coerceIn(0, 2),
+        recordCountInBars = prefs.getInt(KEY_RECORD_COUNT_IN, 0).coerceIn(0, 4),
+        recordingTreeUri = prefs.getString(KEY_RECORDING_TREE_URI, null),
+        keyboardHeightDp = prefs.getInt(KEY_KEYBOARD_HEIGHT, 0).coerceIn(0, 320),
+        customTheme = CustomThemeColors(
+            dark = prefs.getBoolean(KEY_CUSTOM_DARK, true),
+            primary = prefs.getInt(KEY_CUSTOM_PRIMARY, 0xFF78E0CB.toInt()),
+            secondary = prefs.getInt(KEY_CUSTOM_SECONDARY, 0xFFF0BE8A.toInt()),
+            background = prefs.getInt(KEY_CUSTOM_BACKGROUND, 0xFF090B10.toInt()),
+            surface = prefs.getInt(KEY_CUSTOM_SURFACE, 0xFF0F131B.toInt())
+        ),
+        performanceMode = prefs.getInt(KEY_PERFORMANCE_MODE, 0).coerceIn(0, 2),
+        primaryTranspose = prefs.getInt(KEY_PRIMARY_TRANSPOSE, 0).coerceIn(-48, 48),
+        secondaryInstrumentId = prefs.getString(KEY_SECONDARY_INSTRUMENT, null),
+        splitNote = prefs.getInt(KEY_SPLIT_NOTE, 60).coerceIn(0, 127),
+        secondaryVolumeDb = prefs.getFloat(KEY_SECONDARY_VOLUME, 0f).coerceIn(-60f, 12f),
+        secondaryTranspose = prefs.getInt(KEY_SECONDARY_TRANSPOSE, 0).coerceIn(-48, 48),
+        audioFocus = prefs.getBoolean(KEY_AUDIO_FOCUS, true),
+        perInstrumentSettings = prefs.getBoolean(KEY_PER_INSTRUMENT, true),
+        favoriteIds = parseStringList(prefs.getString(KEY_FAVORITES, null)),
+        setlistIds = parseStringList(prefs.getString(KEY_SETLIST, null)),
+        midiMappings = parseMappings(prefs.getString(KEY_MIDI_MAPPINGS, null))
+    )
+
+    fun update(transform: (AppSettings) -> AppSettings) {
+        val updated = transform(_settings.value)
+        _settings.value = updated
+        prefs.edit()
+            .putInt(KEY_SAMPLE_RATE, updated.sampleRate)
+            .putInt(KEY_BUFFER_FRAMES, updated.bufferFrames)
+            .putInt(KEY_MIDI_CHANNEL, updated.midiChannel)
+            .putInt(KEY_PITCH_BEND, updated.pitchBendRange)
+            .putString(KEY_VELOCITY_CURVE, updated.velocityCurve.name)
+            .putBoolean(KEY_TOUCH_VELOCITY, updated.touchVelocity)
+            .putInt(KEY_POLYPHONY, updated.polyphony)
+            .putInt(KEY_MAX_LAYERS_PER_NOTE, updated.maxLayersPerNote)
+            .putString(KEY_LAST_MIDI_DEVICE, updated.lastMidiDeviceId)
+            .putBoolean(KEY_KEEP_SCREEN_ON, updated.keepScreenOn)
+            .putBoolean(KEY_BACKGROUND_AUDIO, updated.backgroundAudio)
+            .putString(KEY_THEME, updated.theme.name)
+            .putString(KEY_LAST_INSTRUMENT, updated.lastInstrumentId)
+            .putInt(KEY_METRONOME_BPM, updated.metronomeBpm)
+            .putInt(KEY_METRONOME_BEATS, updated.metronomeBeatsPerBar)
+            .putInt(KEY_METRONOME_SUBDIVISION, updated.metronomeSubdivision)
+            .putFloat(KEY_METRONOME_VOLUME, updated.metronomeVolume)
+            .putString(KEY_METRONOME_SOUND, updated.metronomeSound.name)
+            .putBoolean(KEY_METRONOME_ACCENT, updated.metronomeAccent)
+            .putBoolean(KEY_RECORD_AUDIO, updated.recordAudio)
+            .putBoolean(KEY_RECORD_MIDI, updated.recordMidi)
+            .putBoolean(KEY_RECORD_METRONOME, updated.recordMetronome)
+            .putInt(KEY_RECORDING_FORMAT, updated.recordingFormat)
+            .putInt(KEY_RECORD_COUNT_IN, updated.recordCountInBars)
+            .putString(KEY_RECORDING_TREE_URI, updated.recordingTreeUri)
+            .putInt(KEY_KEYBOARD_HEIGHT, updated.keyboardHeightDp)
+            .putBoolean(KEY_CUSTOM_DARK, updated.customTheme.dark)
+            .putInt(KEY_CUSTOM_PRIMARY, updated.customTheme.primary)
+            .putInt(KEY_CUSTOM_SECONDARY, updated.customTheme.secondary)
+            .putInt(KEY_CUSTOM_BACKGROUND, updated.customTheme.background)
+            .putInt(KEY_CUSTOM_SURFACE, updated.customTheme.surface)
+            .putInt(KEY_PERFORMANCE_MODE, updated.performanceMode)
+            .putInt(KEY_PRIMARY_TRANSPOSE, updated.primaryTranspose)
+            .putString(KEY_SECONDARY_INSTRUMENT, updated.secondaryInstrumentId)
+            .putInt(KEY_SPLIT_NOTE, updated.splitNote)
+            .putFloat(KEY_SECONDARY_VOLUME, updated.secondaryVolumeDb)
+            .putInt(KEY_SECONDARY_TRANSPOSE, updated.secondaryTranspose)
+            .putBoolean(KEY_AUDIO_FOCUS, updated.audioFocus)
+            .putBoolean(KEY_PER_INSTRUMENT, updated.perInstrumentSettings)
+            .putString(KEY_FAVORITES, stringListJson(updated.favoriteIds))
+            .putString(KEY_SETLIST, stringListJson(updated.setlistIds))
+            .putString(KEY_MIDI_MAPPINGS, mappingsJson(updated.midiMappings))
+            .apply()
+    }
+
+    fun setLastInstrument(id: String?) = update { it.copy(lastInstrumentId = id) }
+
+    fun setLastMidiDevice(id: String?) = update { it.copy(lastMidiDeviceId = id) }
+
+    fun loadEffects(): EffectsState {
+        val json = prefs.getString(KEY_EFFECTS, null) ?: return EffectsState()
+        return runCatching { EffectsState.fromJson(JSONObject(json)) }.getOrDefault(EffectsState())
+    }
+
+    fun saveEffects(state: EffectsState) {
+        prefs.edit().putString(KEY_EFFECTS, state.toJson().toString()).apply()
+    }
+
+    fun reset() {
+        update { AppSettings() }
+    }
+
+    fun loadInstrumentProfile(id: String): InstrumentProfile? {
+        val json = prefs.getString(KEY_PROFILE_PREFIX + id, null) ?: return null
+        return runCatching {
+            val obj = JSONObject(json)
+            InstrumentProfile(
+                effectsJson = obj.optString("effects", ""),
+                polyphony = obj.optInt("polyphony", 64).coerceIn(8, 128),
+                maxLayersPerNote = obj.optInt("maxLayers", 32).coerceIn(1, 128),
+                velocityCurve = runCatching {
+                    VelocityCurve.valueOf(obj.optString("velocityCurve", VelocityCurve.Linear.name))
+                }.getOrDefault(VelocityCurve.Linear),
+                touchVelocity = obj.optBoolean("touchVelocity", true),
+                transpose = obj.optInt("transpose", 0).coerceIn(-48, 48)
+            )
+        }.getOrNull()
+    }
+
+    fun saveInstrumentProfile(id: String, profile: InstrumentProfile) {
+        val json = JSONObject().apply {
+            put("effects", profile.effectsJson)
+            put("polyphony", profile.polyphony)
+            put("maxLayers", profile.maxLayersPerNote)
+            put("velocityCurve", profile.velocityCurve.name)
+            put("touchVelocity", profile.touchVelocity)
+            put("transpose", profile.transpose)
+        }
+        prefs.edit().putString(KEY_PROFILE_PREFIX + id, json.toString()).apply()
+    }
+
+    fun deleteInstrumentProfile(id: String) {
+        prefs.edit().remove(KEY_PROFILE_PREFIX + id).apply()
+    }
+
+    private fun parseStringList(json: String?): List<String> {
+        if (json.isNullOrBlank()) return emptyList()
+        return runCatching {
+            val array = JSONArray(json)
+            buildList {
+                for (i in 0 until array.length()) {
+                    val value = array.optString(i, "")
+                    if (value.isNotBlank()) add(value)
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun stringListJson(values: List<String>): String {
+        val array = JSONArray()
+        values.forEach(array::put)
+        return array.toString()
+    }
+
+    private fun parseMappings(json: String?): List<MidiMapping> {
+        if (json.isNullOrBlank()) return emptyList()
+        return runCatching {
+            val array = JSONArray(json)
+            buildList {
+                for (i in 0 until array.length()) {
+                    val item = array.optJSONObject(i) ?: continue
+                    val controller = item.optInt("cc", -1)
+                    val target = item.optString("target", "")
+                    if (controller in 0..127 && target.isNotBlank()) {
+                        add(MidiMapping(controller, target))
+                    }
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun mappingsJson(values: List<MidiMapping>): String {
+        val array = JSONArray()
+        values.forEach { mapping ->
+            array.put(JSONObject().apply {
+                put("cc", mapping.controller)
+                put("target", mapping.target)
+            })
+        }
+        return array.toString()
+    }
+
+    companion object {
+        private const val KEY_SAMPLE_RATE = "sample_rate"
+        private const val KEY_BUFFER_FRAMES = "buffer_frames"
+        private const val KEY_MIDI_CHANNEL = "midi_channel"
+        private const val KEY_PITCH_BEND = "pitch_bend"
+        private const val KEY_VELOCITY_CURVE = "velocity_curve"
+        private const val KEY_TOUCH_VELOCITY = "touch_velocity"
+        private const val KEY_POLYPHONY = "polyphony"
+        private const val KEY_MAX_LAYERS_PER_NOTE = "max_layers_per_note"
+        private const val KEY_LAST_MIDI_DEVICE = "last_midi_device"
+        private const val KEY_KEEP_SCREEN_ON = "keep_screen_on"
+        private const val KEY_BACKGROUND_AUDIO = "background_audio"
+        private const val KEY_THEME = "theme"
+        private const val KEY_LAST_INSTRUMENT = "last_instrument"
+        private const val KEY_EFFECTS = "current_effects"
+        private const val KEY_METRONOME_BPM = "metronome_bpm"
+        private const val KEY_METRONOME_BEATS = "metronome_beats"
+        private const val KEY_METRONOME_SUBDIVISION = "metronome_subdivision"
+        private const val KEY_METRONOME_VOLUME = "metronome_volume"
+        private const val KEY_METRONOME_SOUND = "metronome_sound"
+        private const val KEY_METRONOME_ACCENT = "metronome_accent"
+        private const val KEY_RECORD_AUDIO = "record_audio"
+        private const val KEY_RECORD_MIDI = "record_midi"
+        private const val KEY_RECORD_METRONOME = "record_metronome"
+        private const val KEY_RECORDING_FORMAT = "recording_format"
+        private const val KEY_RECORD_COUNT_IN = "record_count_in"
+        private const val KEY_RECORDING_TREE_URI = "recording_tree_uri"
+        private const val KEY_PERFORMANCE_MODE = "performance_mode"
+        private const val KEY_PRIMARY_TRANSPOSE = "primary_transpose"
+        private const val KEY_SECONDARY_INSTRUMENT = "secondary_instrument"
+        private const val KEY_SPLIT_NOTE = "split_note"
+        private const val KEY_SECONDARY_VOLUME = "secondary_volume_db"
+        private const val KEY_SECONDARY_TRANSPOSE = "secondary_transpose"
+        private const val KEY_AUDIO_FOCUS = "audio_focus"
+        private const val KEY_PER_INSTRUMENT = "per_instrument_settings"
+        private const val KEY_FAVORITES = "favorite_ids"
+        private const val KEY_SETLIST = "setlist_ids"
+        private const val KEY_MIDI_MAPPINGS = "midi_mappings"
+        private const val KEY_PROFILE_PREFIX = "instrument_profile_"
+        private const val KEY_KEYBOARD_HEIGHT = "keyboard_height_dp"
+        private const val KEY_CUSTOM_DARK = "custom_theme_dark"
+        private const val KEY_CUSTOM_PRIMARY = "custom_theme_primary"
+        private const val KEY_CUSTOM_SECONDARY = "custom_theme_secondary"
+        private const val KEY_CUSTOM_BACKGROUND = "custom_theme_background"
+        private const val KEY_CUSTOM_SURFACE = "custom_theme_surface"
+    }
+}

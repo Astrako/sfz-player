@@ -1,0 +1,48 @@
+# sfz-player
+
+Android sampler for **SFZ** and **SoundFont2 (SF2)** instruments, built with a native C++/Oboe low-latency engine and Jetpack Compose.
+
+## Deliverable
+
+- Signed release APK: [`dist/sfz-player-1.2.1.apk`](dist/sfz-player-1.2.1.apk)
+- SHA-256: [`dist/sfz-player-1.2.1.apk.sha256`](dist/sfz-player-1.2.1.apk.sha256)
+- Signature report: [`dist/APK-SIGNATURE.txt`](dist/APK-SIGNATURE.txt)
+- APK metadata: [`dist/APK-INFO.txt`](dist/APK-INFO.txt)
+- Full documentation: [`dist/README.md`](dist/README.md)
+
+Package: `com.astrako.sfzplayer` · version 1.2.1 · minSdk 26 · targetSdk 35.
+
+## Highlights
+
+- Native low-latency audio via Oboe/AAudio, with a lock-free audio event queue, atomic instrument snapshot and Android performance hints.
+- Large-instrument optimizations: per-note region index, sample prefaulting, click-free voice stealing, same-note retrigger choking, per-note layer cap and adaptive polyphony.
+- SFZ v1/v2 parser with an extended opcode set, loop crossfade, multimode voice filters, LFOs, unsupported-opcode reporting and a detailed loaded-file dialog; SoundFont2 loader with preset picker, `sm24` support and basic LFO generators.
+- Dual-instrument **Layer/Split** performance mode, with per-slot volume and transpose.
+- MIDI Learn for mapping hardware knobs and faders to effect parameters, plus favorites, an ordered setlist and Program Change instrument switching.
+- WAV, AIFF, FLAC, OGG and MP3 samples.
+- USB/Bluetooth MIDI with last-device auto-reconnect, standard CC performance controls (volume, pan, expression, modulation, sustain, soft pedal, brightness, resonance and pitch-bend RPN), channel/poly aftertouch and on-screen key feedback.
+- Audio output capability detection: the sample-rate choices follow the current Android route (built-in jack, USB interface or Bluetooth), so a 48 kHz phone cannot be forced to 96 kHz but a connected 96 kHz USB interface can be selected.
+- Configurable polyphony from 8 to 128 voices and a low-latency buffer setting with Auto, Minimum (one burst) and 64/128/256-frame options; the minimum mode falls back to Auto if the device reports dropouts.
+- Audio focus with graceful note stopping during calls and interruptions.
+- Per-instrument effects/polyphony/velocity/transpose profiles, 16/24-bit and 32-bit-float WAV recording, optional metronome in the recording, count-in and local diagnostics export.
+- Ten-band master equalizer, configurable resonant low-pass/high-pass/band-pass filter, drive, phaser, tremolo, chorus, delay and reverb, plus effect presets.
+- Configurable metronome with seven sounds (including a mechanical tick-tock), tap tempo, beats per bar, subdivisions and accent.
+- Optional WAV + MIDI recorder with storage-location picker (app storage or any SAF folder), recording browser, sharing and deletion.
+- In-app MIDI playback using the loaded instrument, plus audio playback through the device's default media player.
+- Resizable on-screen keyboard, seven MIDI velocity curves and user-defined accent/background/surface colors.
+- Multiple themes: System, Light, Dark, Midnight, Nord, Sunset, Ocean, Forest, Neon, Sepia, Ember, Twilight, Blossom, Sage and Custom.
+- Multi-touch keyboard, effects chain, effect presets.
+- Foreground service + partial wake lock keeps audio/MIDI running with the screen off.
+- Adaptive portrait/landscape Compose UI in English and Spanish.
+
+## Build
+
+```bash
+export JAVA_HOME=/home/astrako/android-dev/jdk-17.0.21+9
+export ANDROID_HOME=/home/astrako/android-dev/sdk
+/home/astrako/android-dev/gradle-8.9/bin/gradle :app:assembleRelease --no-daemon
+```
+
+The release build uses `keystore.properties` and `keystore/sfz-player-release.jks`. The included keystore is a delivery/demo key; use a new one for production.
+
+See [`dist/README.md`](dist/README.md) for features, limitations, testing notes and credits.

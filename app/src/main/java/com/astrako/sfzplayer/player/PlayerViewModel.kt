@@ -1,0 +1,2073 @@
+package com.astrako.sfzplayer.player
+
+import android.Manifest
+import android.app.Application
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.SystemClock
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.astrako.sfzplayer.AppContainer
+import com.astrako.sfzplayer.SfzApplication
+import com.astrako.sfzplayer.R
+import com.astrako.sfzplayer.audio.AudioFocusManager
+import com.astrako.sfzplayer.audio.AudioKeepAliveService
+import com.astrako.sfzplayer.audio.AudioRouteKind
+import com.astrako.sfzplayer.audio.AudioRouteMonitor
+import com.astrako.sfzplayer.audio.NativeEngine
+import com.astrako.sfzplayer.library.ImportException
+import com.astrako.sfzplayer.library.ImportFailure
+import com.astrako.sfzplayer.library.ImportProgress
+import com.astrako.sfzplayer.library.InstrumentEntry
+import com.astrako.sfzplayer.midi.MidiController
+import com.astrako.sfzplayer.midi.MidiDeviceDescriptor
+import com.astrako.sfzplayer.midi.MidiEvent
+import com.astrako.sfzplayer.midi.MidiTransport
+import com.astrako.sfzplayer.model.CurrentInstrument
+import com.astrako.sfzplayer.model.EffectsState
+import com.astrako.sfzplayer.model.EngineStatus
+import com.astrako.sfzplayer.model.Fx
+import com.astrako.sfzplayer.model.InstrumentLoadResult
+import com.astrako.sfzplayer.model.MidiTarget
+import com.astrako.sfzplayer.model.Sf2Preset
+import com.astrako.sfzplayer.preset.Preset
+import com.astrako.sfzplayer.recording.MidiRecorder
+import com.astrako.sfzplayer.recording.MidiFileParser
+import com.astrako.sfzplayer.recording.MidiPlaybackEvent
+import com.astrako.sfzplayer.recording.RecordingFile
+import com.astrako.sfzplayer.recording.RecordingStore
+import com.astrako.sfzplayer.settings.InstrumentProfile
+import com.astrako.sfzplayer.settings.MetronomeSound
+import com.astrako.sfzplayer.settings.MidiMapping
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
+import java.util.concurrent.atomic.AtomicLongArray
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.pow
+
+data class Telemetry(
+    val meterLeft: Float = 0f,
+    val meterRight: Float = 0f,
+    val waveform: FloatArray = FloatArray(WAVEFORM_POINTS),
+    val activeVoices: Int = 0,
+    val running: Boolean = false
+) {
+    companion object {
+        const val WAVEFORM_POINTS = 96
+    }
+}
+
+data class MidiControlState(
+    val volume: Int = 127,
+    val pan: Int = 64,
+    val expression: Int = 127,
+    val modulation: Int = 0,
+    val softPedal: Boolean = false,
+    val brightness: Int = 64,
+    val resonance: Int = 64
+)
+
+data class ImportUiState(
+    val active: Boolean = false,
+    val zip: Boolean = false,
+    val files: Int = 0,
+    val bytes: Long = 0,
+    val done: Int = 0,
+    val total: Int = 0,
+    val currentName: String? = null
+)
+
+data class MetronomeUiState(
+    val enabled: Boolean = false,
+    val bpm: Int = 120,
+    val beatsPerBar: Int = 4,
+    val subdivision: Int = 1,
+    val volume: Float = 0.8f,
+    val sound: MetronomeSound = MetronomeSound.Click,
+    val accent: Boolean = true,
+    val startedAtMs: Long = 0L
+)
+
+data class RecorderUiState(
+    val active: Boolean = false,
+    val audioEnabled: Boolean = true,
+    val midiEnabled: Boolean = true,
+    val audioRecording: Boolean = false,
+    val midiRecording: Boolean = false,
+    val startedAtMs: Long = 0L,
+    val elapsedMs: Long = 0L,
+    val countIn: Boolean = false,
+    val countInRemainingMs: Long = 0L,
+    val audioFile: String? = null,
+    val midiFile: String? = null
+)
+
+data class MidiPlaybackState(
+    val active: Boolean = false,
+    val recordingKey: String? = null,
+    val name: String = "",
+    val elapsedMs: Long = 0L,
+    val durationMs: Long = 0L
+)
+
+class PlayerViewModel(application: Application) :
+    AndroidViewModel(application), MidiController.Listener {
+
+    private val container: AppContainer = (application as SfzApplication).container
+    private val context = application.applicationContext
+    private val engine = NativeEngine()
+    private val audioRoutes = AudioRouteMonitor(context)
+    private val midi = MidiController(context).also { it.listener = this }
+
+    val audioCapabilities: StateFlow<com.astrako.sfzplayer.audio.AudioCapabilities> =
+        audioRoutes.capabilities
+
+    val settings: StateFlow<com.astrako.sfzplayer.settings.AppSettings> =
+        container.settings.settings
+
+    private val _engineStatus = MutableStateFlow(
+        EngineStatus(error = if (engine.available) null else "Native audio engine unavailable")
+    )
+    val engineStatus: StateFlow<EngineStatus> = _engineStatus.asStateFlow()
+
+    private val _telemetry = MutableStateFlow(Telemetry())
+    val telemetry: StateFlow<Telemetry> = _telemetry.asStateFlow()
+
+    private val _currentEntry = MutableStateFlow<InstrumentEntry?>(null)
+    val currentEntry: StateFlow<InstrumentEntry?> = _currentEntry.asStateFlow()
+
+    private val _currentInstrument = MutableStateFlow<CurrentInstrument?>(null)
+    val currentInstrument: StateFlow<CurrentInstrument?> = _currentInstrument.asStateFlow()
+
+    private val _secondaryEntry = MutableStateFlow<InstrumentEntry?>(null)
+    val secondaryEntry: StateFlow<InstrumentEntry?> = _secondaryEntry.asStateFlow()
+
+    private val _secondaryInstrument = MutableStateFlow<CurrentInstrument?>(null)
+    val secondaryInstrument: StateFlow<CurrentInstrument?> = _secondaryInstrument.asStateFlow()
+
+    private val _sf2Presets = MutableStateFlow<List<Sf2Preset>>(emptyList())
+    val sf2Presets: StateFlow<List<Sf2Preset>> = _sf2Presets.asStateFlow()
+
+    private val _sf2PresetIndex = MutableStateFlow(-1)
+    val sf2PresetIndex: StateFlow<Int> = _sf2PresetIndex.asStateFlow()
+
+    private val _loading = MutableStateFlow(false)
+    val loading: StateFlow<Boolean> = _loading.asStateFlow()
+
+    private val _loadProgress = MutableStateFlow(0f)
+    val loadProgress: StateFlow<Float> = _loadProgress.asStateFlow()
+
+    private val _loadError = MutableStateFlow<String?>(null)
+    val loadError: StateFlow<String?> = _loadError.asStateFlow()
+
+    private val _importState = MutableStateFlow(ImportUiState())
+    val importState: StateFlow<ImportUiState> = _importState.asStateFlow()
+
+    private val _demoBusy = MutableStateFlow(false)
+    val demoBusy: StateFlow<Boolean> = _demoBusy.asStateFlow()
+
+    val instruments: StateFlow<List<InstrumentEntry>> = container.instruments.entries
+    val presets: StateFlow<List<Preset>> = container.presets.presets
+
+    private val _effects = MutableStateFlow(container.settings.loadEffects())
+    val effects: StateFlow<EffectsState> = _effects.asStateFlow()
+
+    private val recordingStore = RecordingStore(context)
+    private val midiRecorder = MidiRecorder()
+
+    private val _recordings = MutableStateFlow<List<RecordingFile>>(emptyList())
+    val recordings: StateFlow<List<RecordingFile>> = _recordings.asStateFlow()
+
+    private val _metronome = MutableStateFlow(
+        MetronomeUiState(
+            bpm = settings.value.metronomeBpm,
+            beatsPerBar = settings.value.metronomeBeatsPerBar,
+            subdivision = settings.value.metronomeSubdivision,
+            volume = settings.value.metronomeVolume,
+            sound = settings.value.metronomeSound,
+            accent = settings.value.metronomeAccent
+        )
+    )
+    val metronome: StateFlow<MetronomeUiState> = _metronome.asStateFlow()
+
+    private val _recorder = MutableStateFlow(
+        RecorderUiState(
+            audioEnabled = settings.value.recordAudio,
+            midiEnabled = settings.value.recordMidi
+        )
+    )
+    val recorder: StateFlow<RecorderUiState> = _recorder.asStateFlow()
+
+    private val _midiPlayback = MutableStateFlow(MidiPlaybackState())
+    val midiPlayback: StateFlow<MidiPlaybackState> = _midiPlayback.asStateFlow()
+
+    private val _activePresetId = MutableStateFlow<String?>(null)
+    val activePresetId: StateFlow<String?> = _activePresetId.asStateFlow()
+
+    private val _baseEffects = MutableStateFlow(_effects.value)
+    val baseEffects: StateFlow<EffectsState> = _baseEffects.asStateFlow()
+
+    private val _sustain = MutableStateFlow(false)
+    val sustain: StateFlow<Boolean> = _sustain.asStateFlow()
+
+    private val _midiControls = MutableStateFlow(MidiControlState())
+    val midiControls: StateFlow<MidiControlState> = _midiControls.asStateFlow()
+
+    private val _keyboardVisible = MutableStateFlow(true)
+    val keyboardVisible: StateFlow<Boolean> = _keyboardVisible.asStateFlow()
+
+    private val _octave = MutableStateFlow(3)
+    val octave: StateFlow<Int> = _octave.asStateFlow()
+
+    private val _lastMidi = MutableStateFlow<String?>(null)
+    val lastMidi: StateFlow<String?> = _lastMidi.asStateFlow()
+
+    private val _midiLearnTarget = MutableStateFlow<String?>(null)
+    val midiLearnTarget: StateFlow<String?> = _midiLearnTarget.asStateFlow()
+    private val _midiMappings = MutableStateFlow(container.settings.settings.value.midiMappings)
+    val midiMappings: StateFlow<List<MidiMapping>> = _midiMappings.asStateFlow()
+
+    private val _needsBluetoothPermission = MutableStateFlow(checkBluetoothPermission())
+    val needsBluetoothPermission: StateFlow<Boolean> = _needsBluetoothPermission.asStateFlow()
+
+    private val _midiSupported = MutableStateFlow(midi.isAvailable)
+    val midiSupported: StateFlow<Boolean> = _midiSupported.asStateFlow()
+
+    val midiDevices: StateFlow<List<MidiDeviceDescriptor>> = midi.devices
+    val connectedMidi: StateFlow<Set<String>> = midi.connected
+    val connectingMidi: StateFlow<Set<String>> = midi.connecting
+
+    private val _midiActiveNotes = MutableStateFlow<Set<Int>>(emptySet())
+    val midiActiveNotes: StateFlow<Set<Int>> = _midiActiveNotes.asStateFlow()
+
+    private val messageChannel = Channel<String>(Channel.BUFFERED)
+    val messages: Flow<String> = messageChannel.receiveAsFlow()
+
+    private var loadJob: Job? = null
+    private var importJob: Job? = null
+    private var effectsSaveJob: Job? = null
+    private var profileSaveJob: Job? = null
+    private var metronomeSaveJob: Job? = null
+    private var recorderTimerJob: Job? = null
+    private var countInJob: Job? = null
+    private var audioJob: Job? = null
+    private var pendingAudioTemp: File? = null
+    private var pendingMidiTemp: File? = null
+    private var pendingBaseName: String = ""
+    private var midiPlaybackJob: Job? = null
+    private var midiPlaybackTicker: Job? = null
+    private var playbackGeneration = 0
+    private val playbackNotes = mutableSetOf<Int>()
+    private val playbackSustainChannels = mutableSetOf<Int>()
+    private var lastAudioRouteId: Int? = null
+    private var lastAudioRouteKnown = false
+    private var applyingInstrumentProfile = false
+    private var secondaryLoadJob: Job? = null
+
+    private val meterBuffer = FloatArray(2)
+    private val waveformA = FloatArray(Telemetry.WAVEFORM_POINTS)
+    private val waveformB = FloatArray(Telemetry.WAVEFORM_POINTS)
+    private var waveformUseA = true
+    private val midiActiveMask = AtomicLongArray(2)
+    private var lastMidiMask0 = 0L
+    private var lastMidiMask1 = 0L
+    private val audioFocus = AudioFocusManager(context) { lost ->
+        if (lost) {
+            engine.allSoundOff()
+            _sustain.value = false
+            messageChannel.trySend(context.getString(R.string.audio_focus_lost))
+        }
+    }
+
+    init {
+        midi.refresh()
+        _needsBluetoothPermission.value = checkBluetoothPermission()
+        if (settings.value.audioFocus) audioFocus.request()
+        startAudioEngine()
+        restoreLastInstrument()
+        refreshRecordings()
+        viewModelScope.launch { pollTelemetry() }
+        viewModelScope.launch {
+            while (isActive) {
+                delay(33)
+                publishMidiActiveNotes()
+            }
+        }
+        viewModelScope.launch {
+            audioRoutes.capabilities.collect { capabilities ->
+                val selected = settings.value.sampleRate
+                val rateNoLongerSupported = selected > 0 &&
+                    (selected > capabilities.maxSampleRate ||
+                        selected !in capabilities.supportedSampleRates)
+                if (rateNoLongerSupported) {
+                    container.settings.update { it.copy(sampleRate = 0) }
+                    messageChannel.trySend(context.getString(R.string.settings_audio_output_changed))
+                }
+                val routeId = capabilities.activeRoute?.id
+                val routeChanged = lastAudioRouteKnown && routeId != lastAudioRouteId
+                lastAudioRouteId = routeId
+                lastAudioRouteKnown = true
+                if (rateNoLongerSupported || routeChanged) restartAudio()
+            }
+        }
+        viewModelScope.launch {
+            midi.devices.collect { devices ->
+                val last = settings.value.lastMidiDeviceId ?: return@collect
+                if (last in midi.connected.value || last in midi.connecting.value) {
+                    return@collect
+                }
+                val device = devices.firstOrNull { it.id == last } ?: return@collect
+                if (device.transport == MidiTransport.Bluetooth && !checkBluetoothPermission()) {
+                    return@collect
+                }
+                midi.connect(device)
+            }
+        }
+        viewModelScope.launch {
+            midi.connected.collect { ids ->
+                if (ids.isEmpty()) {
+                    _midiActiveNotes.value = emptySet()
+                }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- audio
+
+    private fun startAudioEngine() {
+        audioJob?.cancel()
+        audioJob = viewModelScope.launch {
+            if (!engine.available) {
+                _engineStatus.value = EngineStatus(error = "Native audio engine unavailable")
+                audioFocus.abandon()
+                return@launch
+            }
+            val current = settings.value
+            val capabilities = audioRoutes.capabilities.value
+            var requestedRate = current.sampleRate
+            if (requestedRate > 0 &&
+                (requestedRate > capabilities.maxSampleRate ||
+                    requestedRate !in capabilities.supportedSampleRates)
+            ) {
+                requestedRate = 0
+                container.settings.update { it.copy(sampleRate = 0) }
+            }
+            // Let Android choose the default route for the built-in speaker,
+            // earpiece and Bluetooth. Only force the device id for USB, where
+            // multiple outputs can otherwise leave the interface silent.
+            val requestedDeviceId =
+                if (capabilities.activeRoute?.kind == AudioRouteKind.Usb) {
+                    capabilities.activeRoute?.id ?: 0
+                } else {
+                    0
+                }
+            val status = withContext(Dispatchers.IO) {
+                engine.start(
+                    requestedRate,
+                    current.bufferFrames,
+                    capabilities.maxSampleRate,
+                    requestedDeviceId
+                )
+            }
+            _engineStatus.value = status
+            _midiControls.value = MidiControlState()
+            _sustain.value = false
+            if (status.running) {
+                engine.applyEffects(_effects.value)
+                engine.setPolyphony(current.polyphony)
+                engine.setMaxLayersPerNote(current.maxLayersPerNote)
+                engine.setPitchBendRange(current.pitchBendRange.toFloat())
+                engine.setRecordMetronome(current.recordMetronome)
+                applyPerformanceSettings()
+                applyMetronome(_metronome.value)
+                if (current.audioFocus) audioFocus.request()
+            } else if (status.error != null) {
+                messageChannel.trySend(context.getString(R.string.perform_no_audio))
+            }
+            syncBackgroundAudio()
+        }
+    }
+
+    private fun applyPerformanceSettings() {
+        val current = settings.value
+        engine.setPerformanceMode(current.performanceMode)
+        engine.setSplitNote(current.splitNote)
+        engine.setSlotVolume(0, 0f)
+        engine.setSlotVolume(1, current.secondaryVolumeDb)
+        engine.setSlotTranspose(0, current.primaryTranspose)
+        engine.setSlotTranspose(1, current.secondaryTranspose)
+    }
+
+    private fun syncBackgroundAudio() {
+        val shouldStayResident = settings.value.backgroundAudio &&
+            _currentInstrument.value != null &&
+            _engineStatus.value.running
+        if (shouldStayResident) {
+            AudioKeepAliveService.start(context)
+        } else {
+            AudioKeepAliveService.stop(context)
+        }
+    }
+
+    fun setBackgroundAudio(enabled: Boolean) {
+        container.settings.update { it.copy(backgroundAudio = enabled) }
+        syncBackgroundAudio()
+    }
+
+    fun restartAudio() {
+        if (_recorder.value.active) stopRecording()
+        countInJob?.cancel()
+        countInJob = null
+        _recorder.update { it.copy(countIn = false, countInRemainingMs = 0L) }
+        startAudioEngine()
+        messageChannel.trySend(context.getString(R.string.settings_audio_restarted))
+    }
+
+    fun refreshAudioCapabilities() {
+        audioRoutes.refresh()
+    }
+
+    private suspend fun pollTelemetry() {
+        var tick = 0
+        while (viewModelScope.isActive) {
+            if (engine.available && _engineStatus.value.running) {
+                engine.getMeters(meterBuffer)
+                val waveform = if (waveformUseA) waveformA else waveformB
+                waveformUseA = !waveformUseA
+                engine.getWaveform(waveform)
+                _telemetry.value = Telemetry(
+                    meterLeft = meterBuffer[0],
+                    meterRight = meterBuffer[1],
+                    waveform = waveform,
+                    activeVoices = _engineStatus.value.activeVoices,
+                    running = true
+                )
+                if (tick % 12 == 0) {
+                    val status = engine.status()
+                    _engineStatus.value = status
+                    _telemetry.update { it.copy(activeVoices = status.activeVoices, running = status.running) }
+                    if (settings.value.bufferFrames == -1 && status.running && status.xRuns > 0) {
+                        container.settings.update { it.copy(bufferFrames = 0) }
+                        messageChannel.trySend(context.getString(R.string.settings_buffer_fallback))
+                        restartAudio()
+                    }
+                }
+            } else if (_telemetry.value.running) {
+                _telemetry.value = Telemetry()
+            }
+            tick++
+            delay(33)
+        }
+    }
+
+    // ---------------------------------------------------------- instruments
+
+    private fun restoreLastInstrument() {
+        val id = settings.value.lastInstrumentId ?: return
+        val entry = container.instruments.find(id)
+        if (entry == null) {
+            container.settings.setLastInstrument(null)
+            return
+        }
+        loadInstrument(entry)
+    }
+
+    fun loadInstrument(entry: InstrumentEntry, presetIndex: Int = -1, slot: Int = 0) {
+        val targetSlot = slot.coerceIn(0, 1)
+        if (targetSlot == 0) {
+            effectsSaveJob?.cancel()
+            profileSaveJob?.cancel()
+            saveCurrentProfileNow()
+            loadJob?.cancel()
+            stopMidiPlayback()
+            _midiActiveNotes.value = emptySet()
+            loadJob = viewModelScope.launch {
+                loadInstrumentInternal(entry, presetIndex, targetSlot)
+            }
+        } else {
+            secondaryLoadJob?.cancel()
+            secondaryLoadJob = viewModelScope.launch {
+                loadInstrumentInternal(entry, presetIndex, targetSlot)
+            }
+        }
+    }
+
+    private suspend fun loadInstrumentInternal(
+        entry: InstrumentEntry,
+        presetIndex: Int,
+        slot: Int
+    ) {
+        _loading.value = true
+        _loadError.value = null
+        _loadProgress.value = 0f
+        engine.setPolyphony(settings.value.polyphony)
+        engine.setMaxLayersPerNote(settings.value.maxLayersPerNote)
+        val sfzPath = entry.sfzFile(context).absolutePath
+        val searchRoot = entry.folderFile(context).absolutePath
+        val result: InstrumentLoadResult = withContext(Dispatchers.IO) {
+            val progressTicker = launch {
+                while (isActive) {
+                    _loadProgress.value = engine.loadProgress()
+                    delay(100)
+                }
+            }
+            try {
+                engine.loadInstrument(sfzPath, presetIndex, searchRoot, slot)
+            } finally {
+                progressTicker.cancel()
+            }
+        }
+        if (result.ok) {
+            android.util.Log.i(
+                "SfzPlayer",
+                "Loaded slot $slot ${entry.displayName}: ${result.regions} regions, ${result.samples} samples"
+            )
+            _loadProgress.value = 1f
+            val instrumentFile = java.io.File(sfzPath)
+            val loaded = CurrentInstrument(
+                entryId = entry.id,
+                displayName = entry.displayName,
+                sfzFile = entry.sfzPath,
+                regions = result.regions,
+                samples = result.samples,
+                warnings = result.warnings,
+                filePath = result.path.ifBlank { sfzPath },
+                fileSize = instrumentFile.length().takeIf { it > 0L } ?: 0L,
+                format = result.format.ifBlank {
+                    if (sfzPath.endsWith(".sf2", ignoreCase = true)) "SoundFont2" else "SFZ"
+                },
+                presetName = result.presetName,
+                maxAttackRegionsPerNote = result.maxAttackRegionsPerNote,
+                maxReleaseRegionsPerNote = result.maxReleaseRegionsPerNote,
+                loadMs = result.loadMs,
+                usedOpcodes = result.opcodes,
+                unsupportedOpcodes = result.unsupportedOpcodes,
+                loadedAt = System.currentTimeMillis()
+            )
+            if (slot == 0) {
+                _currentEntry.value = entry
+                _currentInstrument.value = loaded
+                container.settings.setLastInstrument(entry.id)
+                applyInstrumentProfile(entry.id)
+                engine.applyEffects(_effects.value)
+                engine.setPolyphony(settings.value.polyphony)
+                engine.setMaxLayersPerNote(settings.value.maxLayersPerNote)
+                if (sfzPath.endsWith(".sf2", ignoreCase = true)) {
+                    val presets = withContext(Dispatchers.IO) {
+                        engine.listSf2Presets(sfzPath)
+                    }
+                    _sf2Presets.value = presets
+                    _sf2PresetIndex.value = when {
+                        result.presetIndex >= 0 -> result.presetIndex
+                        else -> presets.indexOfFirst { it.bank == 0 && it.program == 0 }
+                            .coerceAtLeast(0)
+                    }
+                } else {
+                    _sf2Presets.value = emptyList()
+                    _sf2PresetIndex.value = -1
+                }
+                if (settings.value.performanceMode != 0) restoreSecondaryFromSettings()
+            } else {
+                _secondaryEntry.value = entry
+                _secondaryInstrument.value = loaded
+            }
+            applyPerformanceSettings()
+            syncBackgroundAudio()
+        } else {
+            android.util.Log.e("SfzPlayer", "Load failed for ${entry.sfzPath}: ${result.error}")
+            _loadError.value = result.error ?: context.getString(R.string.perform_load_failed)
+            _loadProgress.value = 0f
+        }
+        _loading.value = false
+    }
+
+    private fun restoreSecondaryFromSettings() {
+        if (settings.value.performanceMode == 0) return
+        val id = settings.value.secondaryInstrumentId ?: return
+        val entry = container.instruments.find(id) ?: return
+        if (_secondaryEntry.value?.id == entry.id) return
+        loadInstrument(entry, slot = 1)
+    }
+
+    private fun applyInstrumentProfile(id: String) {
+        if (!settings.value.perInstrumentSettings) return
+        val profile = container.settings.loadInstrumentProfile(id) ?: return
+        applyingInstrumentProfile = true
+        try {
+            val effects = profile.effectsJson.takeIf { it.isNotBlank() }
+                ?.let { runCatching { EffectsState.fromJson(JSONObject(it)) }.getOrNull() }
+            if (effects != null) {
+                _effects.value = effects
+                _baseEffects.value = effects
+                engine.applyEffects(effects)
+                container.settings.saveEffects(effects)
+            }
+            container.settings.update {
+                it.copy(
+                    polyphony = profile.polyphony,
+                    maxLayersPerNote = profile.maxLayersPerNote,
+                    velocityCurve = profile.velocityCurve,
+                    touchVelocity = profile.touchVelocity,
+                    primaryTranspose = profile.transpose
+                )
+            }
+            engine.setPolyphony(profile.polyphony)
+            engine.setMaxLayersPerNote(profile.maxLayersPerNote)
+            engine.setSlotTranspose(0, profile.transpose)
+        } finally {
+            applyingInstrumentProfile = false
+        }
+    }
+
+    private fun saveCurrentProfileNow() {
+        if (!settings.value.perInstrumentSettings || applyingInstrumentProfile) return
+        val id = _currentEntry.value?.id ?: return
+        val current = settings.value
+        container.settings.saveInstrumentProfile(
+            id,
+            InstrumentProfile(
+                effectsJson = _effects.value.toJson().toString(),
+                polyphony = current.polyphony,
+                maxLayersPerNote = current.maxLayersPerNote,
+                velocityCurve = current.velocityCurve,
+                touchVelocity = current.touchVelocity,
+                transpose = current.primaryTranspose
+            )
+        )
+    }
+
+    private fun scheduleProfileSave() {
+        if (!settings.value.perInstrumentSettings || applyingInstrumentProfile) return
+        profileSaveJob?.cancel()
+        profileSaveJob = viewModelScope.launch {
+            delay(350)
+            saveCurrentProfileNow()
+        }
+    }
+
+    fun reloadCurrent() {
+        val entry = _currentEntry.value ?: return
+        val preset = if (_sf2Presets.value.isNotEmpty()) _sf2PresetIndex.value else -1
+        loadInstrument(entry, preset)
+        messageChannel.trySend(context.getString(R.string.perform_reload_success))
+    }
+
+    fun selectSf2Preset(index: Int) {
+        val entry = _currentEntry.value ?: return
+        if (index < 0 || index >= _sf2Presets.value.size) return
+        if (index == _sf2PresetIndex.value) return
+        loadInstrument(entry, index)
+    }
+
+    fun unloadInstrument() {
+        effectsSaveJob?.cancel()
+        profileSaveJob?.cancel()
+        saveCurrentProfileNow()
+        loadJob?.cancel()
+        secondaryLoadJob?.cancel()
+        stopMidiPlayback()
+        engine.allSoundOff()
+        _midiActiveNotes.value = emptySet()
+        engine.unloadInstrument()
+        _currentEntry.value = null
+        _currentInstrument.value = null
+        _secondaryEntry.value = null
+        _secondaryInstrument.value = null
+        _sf2Presets.value = emptyList()
+        _sf2PresetIndex.value = -1
+        _loadError.value = null
+        _loading.value = false
+        _loadProgress.value = 0f
+        container.settings.setLastInstrument(null)
+        container.settings.update { it.copy(secondaryInstrumentId = null) }
+        syncBackgroundAudio()
+        messageChannel.trySend(context.getString(R.string.library_unloaded))
+    }
+
+    fun deleteInstrument(entry: InstrumentEntry) {
+        stopMidiPlayback()
+        if (_currentEntry.value?.id == entry.id) {
+            saveCurrentProfileNow()
+            loadJob?.cancel()
+            engine.unloadInstrument(0)
+            _currentEntry.value = null
+            _currentInstrument.value = null
+            _sf2Presets.value = emptyList()
+            _sf2PresetIndex.value = -1
+            container.settings.setLastInstrument(null)
+            syncBackgroundAudio()
+        }
+        if (_secondaryEntry.value?.id == entry.id) {
+            secondaryLoadJob?.cancel()
+            engine.unloadInstrument(1)
+            _secondaryEntry.value = null
+            _secondaryInstrument.value = null
+            container.settings.update { it.copy(secondaryInstrumentId = null) }
+        }
+        container.settings.deleteInstrumentProfile(entry.id)
+        container.instruments.delete(entry)
+        messageChannel.trySend(context.getString(R.string.library_deleted))
+    }
+
+    fun renameInstrument(entry: InstrumentEntry, name: String) {
+        container.instruments.rename(entry, name)
+        val clean = name.trim()
+        if (clean.isNotEmpty() && _currentEntry.value?.id == entry.id) {
+            _currentEntry.value = _currentEntry.value?.copy(displayName = clean)
+            _currentInstrument.value = _currentInstrument.value?.copy(displayName = clean)
+        }
+        if (clean.isNotEmpty() && _secondaryEntry.value?.id == entry.id) {
+            _secondaryEntry.value = _secondaryEntry.value?.copy(displayName = clean)
+            _secondaryInstrument.value = _secondaryInstrument.value?.copy(displayName = clean)
+        }
+        messageChannel.trySend(context.getString(R.string.library_renamed))
+    }
+
+    fun installDemo() {
+        if (_demoBusy.value) return
+        _demoBusy.value = true
+        viewModelScope.launch {
+            try {
+                val entry = withContext(Dispatchers.IO) {
+                    container.instruments.installDemo()
+                }
+                loadInstrument(entry)
+                messageChannel.trySend(context.getString(R.string.perform_demo_installed))
+            } catch (t: Throwable) {
+                messageChannel.trySend(
+                    context.getString(
+                        R.string.library_import_failed,
+                        t.message ?: context.getString(R.string.error_generic)
+                    )
+                )
+            } finally {
+                _demoBusy.value = false
+            }
+        }
+    }
+
+    // --------------------------------------------------------------- import
+
+    fun importFolder(uri: Uri) {
+        android.util.Log.i("SfzPlayer", "Folder selected: $uri")
+        beginImport(zip = false) { report ->
+            container.instruments.importFolder(uri, report)
+        }
+    }
+
+    fun importZip(uri: Uri) {
+        if (_importState.value.active) return
+        android.util.Log.i("SfzPlayer", "ZIP selected: $uri")
+        beginImport(zip = true) { report ->
+            container.instruments.importZip(uri, report)
+        }
+    }
+
+    fun importUri(uri: Uri) {
+        beginImport(zip = false) { report ->
+            container.instruments.importUri(uri, report)
+        }
+    }
+
+    private fun beginImport(
+        zip: Boolean,
+        block: suspend ((ImportProgress) -> Unit) -> List<InstrumentEntry>
+    ) {
+        if (_importState.value.active) return
+        android.util.Log.i("SfzPlayer", "Import start: zip=$zip")
+        importJob = viewModelScope.launch {
+            _importState.value = ImportUiState(active = true, zip = zip)
+            val report: (ImportProgress) -> Unit = { progress ->
+                _importState.update {
+                    it.copy(
+                        files = progress.filesCopied,
+                        bytes = progress.bytesCopied,
+                        done = progress.entriesDone,
+                        total = progress.entriesTotal,
+                        currentName = progress.currentName
+                    )
+                }
+            }
+            try {
+                val entries = block(report)
+                android.util.Log.i("SfzPlayer", "Import complete: ${entries.size} entries")
+                _importState.update { it.copy(active = false) }
+                if (entries.isEmpty()) {
+                    messageChannel.trySend(context.getString(R.string.library_import_empty))
+                } else {
+                    messageChannel.trySend(
+                        context.resources.getQuantityString(R.plurals.library_import_complete, entries.size, entries.size)
+                    )
+                    loadInstrument(entries.first())
+                }
+            } catch (_: CancellationException) {
+                _importState.update { it.copy(active = false) }
+                messageChannel.trySend(context.getString(R.string.library_import_cancelled))
+            } catch (t: Throwable) {
+                android.util.Log.e("SfzPlayer", "Import failed", t)
+                _importState.update { it.copy(active = false) }
+                messageChannel.trySend(importErrorMessage(t))
+            }
+        }
+    }
+
+    fun cancelImport() {
+        importJob?.cancel()
+    }
+
+    private fun importErrorMessage(t: Throwable): String {
+        val failure = (t as? ImportException)?.failure ?: ImportFailure.ReadError
+        return when (failure) {
+            ImportFailure.Empty -> context.getString(R.string.library_import_empty)
+            ImportFailure.NoSfz -> context.getString(R.string.library_import_no_sfz)
+            ImportFailure.Unsupported -> context.getString(R.string.library_import_unsupported)
+            ImportFailure.TooLarge -> context.getString(R.string.library_import_too_large)
+            ImportFailure.LowSpace -> context.getString(R.string.library_import_low_space)
+            ImportFailure.Cancelled -> context.getString(R.string.library_import_cancelled)
+            ImportFailure.ReadError -> context.getString(
+                R.string.library_import_failed,
+                t.message ?: context.getString(R.string.library_load_error)
+            )
+        }
+    }
+
+    // -------------------------------------------------------------- effects
+
+    fun setEffectParam(key: String, value: Float) {
+        val updated = _effects.value.update(key, value)
+        _effects.value = updated
+        if (key == Fx.MasterGain) {
+            engine.setMasterGain(updated.masterGainDb)
+        } else {
+            engine.setEffect(key, updated.float(key))
+        }
+        scheduleEffectsSave(updated)
+    }
+
+    fun toggleEffect(key: String) {
+        val current = _effects.value
+        setEffectParam(key, if (current.boolean(key)) 0f else 1f)
+    }
+
+    fun resetEffect(group: String) {
+        val d = EffectsState()
+        val e = _effects.value
+        val updated = when (group) {
+            "reverb" -> e.copy(
+                reverbEnabled = d.reverbEnabled,
+                reverbMix = d.reverbMix,
+                reverbSize = d.reverbSize,
+                reverbDamp = d.reverbDamp,
+                reverbWidth = d.reverbWidth,
+                reverbPreDelay = d.reverbPreDelay
+            )
+            "chorus" -> e.copy(
+                chorusEnabled = d.chorusEnabled,
+                chorusMix = d.chorusMix,
+                chorusRate = d.chorusRate,
+                chorusDepth = d.chorusDepth
+            )
+            "delay" -> e.copy(
+                delayEnabled = d.delayEnabled,
+                delayMix = d.delayMix,
+                delayTime = d.delayTime,
+                delayFeedback = d.delayFeedback,
+                delayDamp = d.delayDamp,
+                delayPingPong = d.delayPingPong
+            )
+            "drive" -> e.copy(
+                driveEnabled = d.driveEnabled,
+                driveMix = d.driveMix,
+                driveAmount = d.driveAmount,
+                driveTone = d.driveTone
+            )
+            "filter" -> e.copy(
+                filterEnabled = d.filterEnabled,
+                filterType = d.filterType,
+                filterCutoff = d.filterCutoff,
+                filterResonance = d.filterResonance,
+                filterMix = d.filterMix
+            )
+            "phaser" -> e.copy(
+                phaserEnabled = d.phaserEnabled,
+                phaserMix = d.phaserMix,
+                phaserRate = d.phaserRate,
+                phaserDepth = d.phaserDepth,
+                phaserFeedback = d.phaserFeedback
+            )
+            "tremolo" -> e.copy(
+                tremoloEnabled = d.tremoloEnabled,
+                tremoloRate = d.tremoloRate,
+                tremoloDepth = d.tremoloDepth,
+                tremoloStereo = d.tremoloStereo
+            )
+            "eq" -> e.copy(
+                eqEnabled = d.eqEnabled,
+                eqBands = d.eqBands
+            )
+            else -> e
+        }
+        _effects.value = updated
+        engine.applyEffects(updated)
+        scheduleEffectsSave(updated)
+    }
+
+    private fun scheduleEffectsSave(state: EffectsState) {
+        effectsSaveJob?.cancel()
+        effectsSaveJob = viewModelScope.launch {
+            delay(350)
+            container.settings.saveEffects(state)
+            saveCurrentProfileNow()
+        }
+    }
+
+    // ------------------------------------------------------------ metronome
+
+    private fun applyMetronome(state: MetronomeUiState) {
+        engine.setMetronomeParam("metronomeEnabled", if (state.enabled) 1f else 0f)
+        engine.setMetronomeParam("metronomeBpm", state.bpm.toFloat())
+        engine.setMetronomeParam("metronomeBeatsPerBar", state.beatsPerBar.toFloat())
+        engine.setMetronomeParam("metronomeSubdivision", state.subdivision.toFloat())
+        engine.setMetronomeParam("metronomeVolume", state.volume)
+        engine.setMetronomeParam("metronomeSound", state.sound.nativeIndex.toFloat())
+        engine.setMetronomeParam("metronomeAccent", if (state.accent) 1f else 0f)
+    }
+
+    private fun updateMetronome(transform: (MetronomeUiState) -> MetronomeUiState) {
+        val previous = _metronome.value
+        val updated = transform(previous)
+        if (updated == previous) return
+        _metronome.value = updated
+        applyMetronome(updated)
+        metronomeSaveJob?.cancel()
+        metronomeSaveJob = viewModelScope.launch {
+            delay(300)
+            container.settings.update {
+                it.copy(
+                    metronomeBpm = updated.bpm,
+                    metronomeBeatsPerBar = updated.beatsPerBar,
+                    metronomeSubdivision = updated.subdivision,
+                    metronomeVolume = updated.volume,
+                    metronomeSound = updated.sound,
+                    metronomeAccent = updated.accent
+                )
+            }
+        }
+    }
+
+    fun setMetronomeEnabled(enabled: Boolean) {
+        updateMetronome {
+            it.copy(
+                enabled = enabled,
+                startedAtMs = if (enabled) SystemClock.elapsedRealtime() else 0L
+            )
+        }
+    }
+
+    fun setMetronomeBpm(bpm: Int) {
+        updateMetronome { it.copy(bpm = bpm.coerceIn(30, 300)) }
+    }
+
+    fun setMetronomeBeatsPerBar(beats: Int) {
+        updateMetronome { it.copy(beatsPerBar = beats.coerceIn(1, 16)) }
+    }
+
+    fun setMetronomeSubdivision(subdivision: Int) {
+        updateMetronome { it.copy(subdivision = subdivision.coerceIn(1, 4)) }
+    }
+
+    fun setMetronomeVolume(volume: Float) {
+        updateMetronome { it.copy(volume = volume.coerceIn(0f, 1f)) }
+    }
+
+    fun setMetronomeSound(sound: MetronomeSound) {
+        updateMetronome { it.copy(sound = sound) }
+    }
+
+    fun setMetronomeAccent(enabled: Boolean) {
+        updateMetronome { it.copy(accent = enabled) }
+    }
+
+    // ------------------------------------------------------------- recorder
+
+    fun setRecordAudio(enabled: Boolean) {
+        if (_recorder.value.active) return
+        _recorder.update { it.copy(audioEnabled = enabled) }
+        container.settings.update { it.copy(recordAudio = enabled) }
+    }
+
+    fun setRecordMidi(enabled: Boolean) {
+        if (_recorder.value.active) return
+        _recorder.update { it.copy(midiEnabled = enabled) }
+        container.settings.update { it.copy(recordMidi = enabled) }
+    }
+
+    fun refreshRecordings() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val tree = settings.value.recordingTreeUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
+            _recordings.value = recordingStore.list(tree)
+        }
+    }
+
+    fun recordingFolderLabel(): String {
+        val tree = settings.value.recordingTreeUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
+        return recordingStore.folderLabel(tree)
+    }
+
+    fun deleteRecording(recording: RecordingFile) {
+        if (_midiPlayback.value.recordingKey == recording.key) stopMidiPlayback()
+        viewModelScope.launch(Dispatchers.IO) {
+            val deleted = recordingStore.delete(recording)
+            val tree = settings.value.recordingTreeUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
+            _recordings.value = recordingStore.list(tree)
+            if (deleted) {
+                _recorder.update {
+                    it.copy(
+                        audioFile = it.audioFile?.takeUnless { file -> file == recording.name },
+                        midiFile = it.midiFile?.takeUnless { file -> file == recording.name }
+                    )
+                }
+            }
+            messageChannel.trySend(
+                context.getString(
+                    if (deleted) R.string.recorder_deleted else R.string.recorder_delete_failed
+                )
+            )
+        }
+    }
+
+    fun startRecording() {
+        val current = _recorder.value
+        if (current.active || current.countIn) return
+        if (!current.audioEnabled && !current.midiEnabled) {
+            messageChannel.trySend(context.getString(R.string.recorder_select_track))
+            return
+        }
+        val countInBars = settings.value.recordCountInBars
+        if (countInBars > 0) {
+            if (!_metronome.value.enabled) setMetronomeEnabled(true)
+            val beatMs = 60000L / _metronome.value.bpm.coerceAtLeast(30)
+            val totalMs = beatMs * _metronome.value.beatsPerBar.coerceAtLeast(1) * countInBars
+            countInJob?.cancel()
+            countInJob = viewModelScope.launch {
+                val start = SystemClock.elapsedRealtime()
+                _recorder.update {
+                    it.copy(countIn = true, countInRemainingMs = totalMs)
+                }
+                while (isActive) {
+                    val elapsed = SystemClock.elapsedRealtime() - start
+                    val remaining = (totalMs - elapsed).coerceAtLeast(0L)
+                    _recorder.update {
+                        it.copy(countIn = remaining > 0, countInRemainingMs = remaining)
+                    }
+                    if (remaining <= 0L) break
+                    delay(50)
+                }
+                _recorder.update { it.copy(countIn = false, countInRemainingMs = 0L) }
+                startRecordingNow()
+            }
+            return
+        }
+        startRecordingNow()
+    }
+
+    private fun startRecordingNow() {
+        val current = _recorder.value
+        if (current.active) return
+
+        val audioWanted = current.audioEnabled
+        val midiWanted = current.midiEnabled
+        val engineReady = _engineStatus.value.running && engine.available
+        val baseName = recordingStore.newBaseName()
+        pendingBaseName = baseName
+        pendingAudioTemp = null
+        pendingMidiTemp = null
+        var audioStarted = false
+        var midiStarted = false
+        var audioPath: String? = null
+        var midiPath: String? = null
+
+        if (audioWanted) {
+            if (!engineReady) {
+                messageChannel.trySend(context.getString(R.string.recorder_audio_unavailable))
+            } else {
+                val temp = recordingStore.newTempFile("wav")
+                engine.setRecordMetronome(settings.value.recordMetronome)
+                val result = engine.startRecording(
+                    temp.absolutePath,
+                    settings.value.recordingFormat
+                )
+                if (result.ok) {
+                    audioStarted = true
+                    pendingAudioTemp = temp
+                    audioPath = "$baseName.wav"
+                } else {
+                    temp.delete()
+                    messageChannel.trySend(
+                        context.getString(
+                            R.string.recorder_audio_failed,
+                            result.error ?: context.getString(R.string.error_generic)
+                        )
+                    )
+                }
+            }
+        }
+
+        if (midiWanted) {
+            val temp = recordingStore.newTempFile("mid")
+            midiRecorder.start(_metronome.value.bpm)
+            midiStarted = true
+            pendingMidiTemp = temp
+            midiPath = "$baseName.mid"
+        }
+
+        if (!audioStarted && !midiStarted) {
+            pendingAudioTemp?.delete()
+            pendingMidiTemp?.delete()
+            pendingAudioTemp = null
+            pendingMidiTemp = null
+            pendingBaseName = ""
+            return
+        }
+
+        val startedAt = SystemClock.elapsedRealtime()
+        _recorder.value = current.copy(
+            active = true,
+            audioRecording = audioStarted,
+            midiRecording = midiStarted,
+            startedAtMs = startedAt,
+            elapsedMs = 0L,
+            audioFile = audioPath,
+            midiFile = midiPath
+        )
+        recorderTimerJob?.cancel()
+        recorderTimerJob = viewModelScope.launch {
+            while (isActive) {
+                delay(100)
+                if (!_recorder.value.active) break
+                _recorder.update { it.copy(elapsedMs = SystemClock.elapsedRealtime() - startedAt) }
+            }
+        }
+        messageChannel.trySend(context.getString(R.string.recorder_started))
+    }
+
+    fun stopRecording() {
+        val current = _recorder.value
+        if (current.countIn) {
+            countInJob?.cancel()
+            countInJob = null
+            _recorder.update { it.copy(countIn = false, countInRemainingMs = 0L) }
+            return
+        }
+        if (!current.active) return
+        countInJob?.cancel()
+        countInJob = null
+        recorderTimerJob?.cancel()
+        recorderTimerJob = null
+        val elapsedMs = SystemClock.elapsedRealtime() - current.startedAtMs
+        var seconds = elapsedMs / 1000.0
+        var audioItem: RecordingFile? = null
+        var midiItem: RecordingFile? = null
+
+        if (current.audioRecording) {
+            val result = engine.stopRecording()
+            if (result.ok) {
+                seconds = result.seconds
+                val temp = pendingAudioTemp
+                if (temp != null) {
+                    val tree = settings.value.recordingTreeUri
+                        ?.let { runCatching { Uri.parse(it) }.getOrNull() }
+                    audioItem = recordingStore.saveFromTemp(
+                        temp,
+                        pendingBaseName,
+                        "wav",
+                        tree
+                    )
+                }
+            }
+        }
+        if (current.midiRecording) {
+            val temp = pendingMidiTemp
+            if (temp != null && midiRecorder.stop(temp, MidiRecorder.readableName("$pendingBaseName.mid"))) {
+                val tree = settings.value.recordingTreeUri
+                    ?.let { runCatching { Uri.parse(it) }.getOrNull() }
+                midiItem = recordingStore.saveFromTemp(
+                    temp,
+                    pendingBaseName,
+                    "mid",
+                    tree
+                )
+            }
+        }
+        pendingAudioTemp?.delete()
+        pendingMidiTemp?.delete()
+        pendingAudioTemp = null
+        pendingMidiTemp = null
+        pendingBaseName = ""
+
+        val audioSaved = audioItem != null
+        val midiSaved = midiItem != null
+        _recorder.update {
+            it.copy(
+                active = false,
+                audioRecording = false,
+                midiRecording = false,
+                elapsedMs = elapsedMs,
+                audioFile = audioItem?.name ?: it.audioFile,
+                midiFile = midiItem?.name ?: it.midiFile
+            )
+        }
+        refreshRecordings()
+        val message = when {
+            audioSaved || midiSaved -> context.getString(R.string.recorder_saved, seconds)
+            current.audioRecording || current.midiRecording -> context.getString(R.string.recorder_save_failed)
+            else -> context.getString(R.string.recorder_save_failed)
+        }
+        messageChannel.trySend(message)
+    }
+
+    // ------------------------------------------------------ playback
+
+    fun playMidiRecording(recording: RecordingFile) {
+        if (recording.audio) return
+        android.util.Log.i("SfzPlayer", "MIDI playback requested: ${recording.name}")
+        if (_currentInstrument.value == null) {
+            messageChannel.trySend(context.getString(R.string.midi_playback_no_instrument))
+            return
+        }
+        if (!_engineStatus.value.running) {
+            messageChannel.trySend(context.getString(R.string.perform_no_audio))
+            return
+        }
+        stopMidiPlayback()
+        val generation = ++playbackGeneration
+        midiPlaybackJob = viewModelScope.launch {
+            val bytes = withContext(Dispatchers.IO) { recordingStore.readBytes(recording) }
+            if (bytes == null) {
+                android.util.Log.e("SfzPlayer", "MIDI playback: could not read ${recording.name}")
+                messageChannel.trySend(context.getString(R.string.midi_playback_failed))
+                return@launch
+            }
+            val sequence = try {
+                withContext(Dispatchers.Default) { MidiFileParser.parse(bytes) }
+            } catch (t: Throwable) {
+                android.util.Log.e("SfzPlayer", "MIDI parse failed", t)
+                null
+            }
+            if (sequence == null) {
+                android.util.Log.e("SfzPlayer", "MIDI playback: parse returned null (${bytes.size} bytes)")
+                messageChannel.trySend(context.getString(R.string.midi_playback_failed))
+                return@launch
+            }
+            android.util.Log.i(
+                "SfzPlayer",
+                "MIDI playback: ${sequence.events.size} events, ${sequence.durationMs} ms"
+            )
+            val startedAt = SystemClock.elapsedRealtime()
+            _midiPlayback.value = MidiPlaybackState(
+                active = true,
+                recordingKey = recording.key,
+                name = recording.displayName,
+                elapsedMs = 0L,
+                durationMs = sequence.durationMs
+            )
+            midiPlaybackTicker = launch {
+                while (isActive) {
+                    delay(100)
+                    val elapsed = (SystemClock.elapsedRealtime() - startedAt)
+                        .coerceIn(0L, sequence.durationMs)
+                    _midiPlayback.update { it.copy(elapsedMs = elapsed) }
+                }
+            }
+            try {
+                for (event in sequence.events) {
+                    val remaining = startedAt + event.timeMs - SystemClock.elapsedRealtime()
+                    if (remaining > 0L) delay(remaining)
+                    if (generation != playbackGeneration) break
+                    dispatchPlaybackEvent(event)
+                }
+                delay(120)
+            } finally {
+                midiPlaybackTicker?.cancel()
+                midiPlaybackTicker = null
+                if (generation == playbackGeneration) {
+                    releasePlaybackNotes()
+                    _midiPlayback.value = MidiPlaybackState()
+                    midiPlaybackJob = null
+                }
+            }
+        }
+    }
+
+    fun stopMidiPlayback() {
+        playbackGeneration++
+        midiPlaybackJob?.cancel()
+        midiPlaybackJob = null
+        midiPlaybackTicker?.cancel()
+        midiPlaybackTicker = null
+        releasePlaybackNotes()
+        _midiPlayback.value = MidiPlaybackState()
+    }
+
+    fun openAudioRecording(recording: RecordingFile) {
+        if (!recording.audio) return
+        val uri = recordingStore.uriFor(recording)
+        if (uri == null) {
+            messageChannel.trySend(context.getString(R.string.recorder_open_failed))
+            return
+        }
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "audio/wav")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            context.startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            messageChannel.trySend(context.getString(R.string.recorder_open_failed))
+        } catch (_: SecurityException) {
+            messageChannel.trySend(context.getString(R.string.recorder_open_failed))
+        }
+    }
+
+    fun shareRecording(recording: RecordingFile) {
+        val uri = recordingStore.uriFor(recording) ?: return
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = recordingStore.mimeType(recording)
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val chooser = Intent.createChooser(intent, null).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            context.startActivity(chooser)
+        } catch (_: ActivityNotFoundException) {
+            messageChannel.trySend(context.getString(R.string.recorder_share_failed))
+        }
+    }
+
+    private fun dispatchPlaybackEvent(event: MidiPlaybackEvent) {
+        val channel = event.status and 0x0f
+        when (event.status and 0xf0) {
+            0x90 -> {
+                if (event.data2 == 0) {
+                    engine.noteOff(event.data1, channel)
+                    playbackNotes.remove(channel * 128 + event.data1)
+                    setMidiActiveNote(event.data1, false)
+                } else {
+                    engine.noteOn(event.data1, event.data2, channel)
+                    playbackNotes.add(channel * 128 + event.data1)
+                    setMidiActiveNote(event.data1, true)
+                }
+            }
+            0x80 -> {
+                engine.noteOff(event.data1, channel)
+                playbackNotes.remove(channel * 128 + event.data1)
+                setMidiActiveNote(event.data1, false)
+            }
+            0xB0 -> {
+                engine.controlChange(channel, event.data1, event.data2)
+                if (event.data1 == 120 || event.data1 == 123) {
+                    playbackNotes.removeAll { (it / 128) == channel }
+                    clearMidiActiveNotes()
+                }
+                if (event.data1 == 64) {
+                    if (event.data2 >= 64) {
+                        playbackSustainChannels.add(channel)
+                    } else {
+                        playbackSustainChannels.remove(channel)
+                    }
+                    _sustain.value = event.data2 >= 64
+                }
+            }
+            0xE0 -> {
+                engine.pitchBend(channel, event.data1 or (event.data2 shl 7))
+            }
+        }
+    }
+
+    private fun releasePlaybackNotes() {
+        for (key in playbackNotes) {
+            val channel = key / 128
+            val note = key % 128
+            engine.noteOff(note, channel)
+            _midiActiveNotes.update { it - note }
+        }
+        playbackNotes.clear()
+        for (channel in playbackSustainChannels) {
+            engine.controlChange(channel, 64, 0)
+        }
+        if (playbackSustainChannels.isNotEmpty()) {
+            playbackSustainChannels.clear()
+            _sustain.value = false
+        }
+    }
+
+
+    fun loadPreset(preset: Preset) {
+        _effects.value = preset.effects
+        _baseEffects.value = preset.effects
+        _activePresetId.value = preset.id
+        engine.applyEffects(preset.effects)
+        container.settings.saveEffects(preset.effects)
+        messageChannel.trySend(context.getString(R.string.presets_loaded, preset.name))
+    }
+
+    fun savePreset(name: String) {
+        if (name.isBlank()) {
+            messageChannel.trySend(context.getString(R.string.presets_name_required))
+            return
+        }
+        val preset = container.presets.save(name, _effects.value)
+        _activePresetId.value = preset.id
+        _baseEffects.value = preset.effects
+        messageChannel.trySend(context.getString(R.string.presets_saved))
+    }
+
+    fun deletePreset(preset: Preset) {
+        if (preset.factory) {
+            messageChannel.trySend(context.getString(R.string.presets_factory_readonly))
+            return
+        }
+        container.presets.delete(preset)
+        if (_activePresetId.value == preset.id) {
+            _activePresetId.value = null
+            _baseEffects.value = _effects.value
+        }
+        messageChannel.trySend(context.getString(R.string.presets_deleted))
+    }
+
+    // ---------------------------------------------------------------- MIDI
+
+    fun refreshMidi() {
+        _midiSupported.value = midi.isAvailable
+        _needsBluetoothPermission.value = checkBluetoothPermission()
+        midi.refresh()
+    }
+
+    fun onBluetoothPermissionResult() {
+        _needsBluetoothPermission.value = checkBluetoothPermission()
+        midi.refresh()
+    }
+
+    fun connectMidi(descriptor: MidiDeviceDescriptor) {
+        container.settings.setLastMidiDevice(descriptor.id)
+        midi.connect(descriptor)
+    }
+
+    fun disconnectMidi(descriptor: MidiDeviceDescriptor) {
+        midi.disconnect(descriptor.id)
+        if (settings.value.lastMidiDeviceId == descriptor.id) {
+            val remaining = midi.connected.value - descriptor.id
+            container.settings.setLastMidiDevice(remaining.firstOrNull())
+        }
+        _midiActiveNotes.value = emptySet()
+    }
+
+    fun setMidiChannel(channel: Int) {
+        container.settings.update { it.copy(midiChannel = channel.coerceIn(0, 16)) }
+    }
+
+    fun setPitchBendRange(semitones: Int) {
+        val value = semitones.coerceIn(1, 24)
+        container.settings.update { it.copy(pitchBendRange = value) }
+        engine.setPitchBendRange(value.toFloat())
+    }
+
+    fun setVelocityCurve(curve: com.astrako.sfzplayer.settings.VelocityCurve) {
+        container.settings.update { it.copy(velocityCurve = curve) }
+        scheduleProfileSave()
+    }
+
+    fun setTouchVelocity(enabled: Boolean) {
+        container.settings.update { it.copy(touchVelocity = enabled) }
+        scheduleProfileSave()
+    }
+
+    override fun onMidiEvent(event: MidiEvent) {
+        if (!channelAllowed(event.channel)) return
+        when (event) {
+            is MidiEvent.NoteOn -> {
+                val velocity = settings.value.velocityCurve.apply(event.velocity)
+                engine.noteOn(event.note, velocity, event.channel)
+                if (event.velocity <= 0) {
+                    midiRecorder.noteOff(event.note, event.channel)
+                } else {
+                    midiRecorder.noteOn(event.note, event.velocity, event.channel)
+                }
+                ensureMidiNoteVisible(event.note)
+                setMidiActiveNote(event.note, true)
+                _lastMidi.value = context.getString(
+                    R.string.midi_note_on,
+                    noteName(event.note),
+                    velocity
+                )
+            }
+            is MidiEvent.NoteOff -> {
+                engine.noteOff(event.note, event.channel)
+                midiRecorder.noteOff(event.note, event.channel)
+                setMidiActiveNote(event.note, false)
+                _lastMidi.value = context.getString(R.string.midi_note_off, noteName(event.note))
+            }
+            is MidiEvent.ControlChange -> {
+                engine.controlChange(event.channel, event.controller, event.value)
+                midiRecorder.controlChange(event.controller, event.value, event.channel)
+                updateMidiControls(event.controller, event.value)
+                handleMidiLearn(event.controller, event.value)
+                applyMidiMappings(event.controller, event.value)
+                if (event.controller == 120 || event.controller == 123) {
+                    clearMidiActiveNotes()
+                }
+                if (event.controller == 64) {
+                    _sustain.value = event.value >= 64
+                    _lastMidi.value = context.getString(
+                        if (event.value >= 64) R.string.midi_sustain_on else R.string.midi_sustain_off
+                    )
+                } else {
+                    _lastMidi.value = context.getString(
+                        R.string.midi_cc,
+                        event.controller,
+                        event.value
+                    )
+                }
+            }
+            is MidiEvent.ProgramChange -> {
+                _lastMidi.value = context.getString(R.string.midi_program_change, event.program + 1)
+                loadSetlistProgram(event.program)
+            }
+            is MidiEvent.ChannelPressure -> {
+                engine.controlChange(event.channel, 1, event.pressure)
+                updateMidiControls(1, event.pressure)
+                _lastMidi.value = context.getString(R.string.midi_aftertouch, event.pressure)
+            }
+            is MidiEvent.PolyPressure -> {
+                engine.controlChange(event.channel, 1, event.pressure)
+                updateMidiControls(1, event.pressure)
+                _lastMidi.value = context.getString(
+                    R.string.midi_poly_aftertouch,
+                    noteName(event.note),
+                    event.pressure
+                )
+            }
+            is MidiEvent.PitchBend -> {
+                engine.pitchBend(event.channel, event.value)
+                midiRecorder.pitchBend(event.value, event.channel)
+                _lastMidi.value = context.getString(R.string.midi_pitch_bend, event.value - 8192)
+            }
+        }
+    }
+
+    override fun onMidiError(message: String) {
+        clearMidiActiveNotes()
+        messageChannel.trySend(message)
+    }
+
+    private fun setMidiActiveNote(note: Int, active: Boolean) {
+        if (note !in 0..127) return
+        val index = note / 64
+        val bit = 1L shl (note % 64)
+        while (true) {
+            val current = midiActiveMask.get(index)
+            val updated = if (active) current or bit else current and bit.inv()
+            if (midiActiveMask.compareAndSet(index, current, updated)) return
+        }
+    }
+
+    private fun clearMidiActiveNotes() {
+        midiActiveMask.set(0, 0L)
+        midiActiveMask.set(1, 0L)
+    }
+
+    private fun publishMidiActiveNotes() {
+        val mask0 = midiActiveMask.get(0)
+        val mask1 = midiActiveMask.get(1)
+        if (mask0 == lastMidiMask0 && mask1 == lastMidiMask1) return
+        lastMidiMask0 = mask0
+        lastMidiMask1 = mask1
+        val notes = HashSet<Int>()
+        var bits = mask0
+        while (bits != 0L) {
+            val bit = java.lang.Long.numberOfTrailingZeros(bits)
+            notes.add(bit)
+            bits = bits and (bits - 1)
+        }
+        bits = mask1
+        while (bits != 0L) {
+            val bit = java.lang.Long.numberOfTrailingZeros(bits)
+            notes.add(64 + bit)
+            bits = bits and (bits - 1)
+        }
+        _midiActiveNotes.value = notes
+    }
+
+    private fun updateMidiControls(controller: Int, value: Int) {
+        _midiControls.update { current ->
+            when (controller) {
+                1 -> current.copy(modulation = value)
+                7 -> current.copy(volume = value)
+                10 -> current.copy(pan = value)
+                11 -> current.copy(expression = value)
+                67 -> current.copy(softPedal = value >= 64)
+                71 -> current.copy(resonance = value)
+                74 -> current.copy(brightness = value)
+                121 -> MidiControlState()
+                else -> current
+            }
+        }
+    }
+
+    fun startMidiLearn(target: MidiTarget) {
+        _midiLearnTarget.value = target.key
+        messageChannel.trySend(context.getString(R.string.midi_learn_waiting))
+    }
+
+    fun cancelMidiLearn() {
+        _midiLearnTarget.value = null
+    }
+
+    fun deleteMidiMapping(controller: Int) {
+        val updated = settings.value.midiMappings.filterNot { it.controller == controller }
+        container.settings.update { it.copy(midiMappings = updated) }
+        _midiMappings.value = updated
+    }
+
+    private fun handleMidiLearn(controller: Int, value: Int) {
+        val target = _midiLearnTarget.value ?: return
+        if (controller < 0 || controller > 127) return
+        // Ignore the sustain/all-notes controllers so a learn action does not
+        // accidentally steal a performance pedal.
+        if (controller == 64 || controller == 120 || controller == 121 || controller == 123) return
+        val updated = settings.value.midiMappings
+            .filterNot { it.controller == controller } + MidiMapping(controller, target)
+        container.settings.update { it.copy(midiMappings = updated) }
+        _midiMappings.value = updated
+        _midiLearnTarget.value = null
+        messageChannel.trySend(context.getString(R.string.midi_learn_done, controller))
+        applyMidiMappings(controller, value)
+    }
+
+    private fun applyMidiMappings(controller: Int, value: Int) {
+        val mappings = settings.value.midiMappings
+        if (mappings.isEmpty()) return
+        val normalized = value.coerceIn(0, 127) / 127f
+        for (mapping in mappings) {
+            if (mapping.controller != controller) continue
+            val target = MidiTarget.fromKey(mapping.target) ?: continue
+            val targetValue = when (target) {
+                MidiTarget.FilterCutoff -> 20f * (18000f / 20f).pow(normalized)
+                MidiTarget.FilterResonance,
+                MidiTarget.FilterMix,
+                MidiTarget.ReverbMix,
+                MidiTarget.DelayMix,
+                MidiTarget.DriveAmount,
+                MidiTarget.ChorusMix,
+                MidiTarget.PhaserMix,
+                MidiTarget.TremoloDepth -> normalized
+                MidiTarget.MasterGain -> -24f + normalized * 36f
+                MidiTarget.EqLow,
+                MidiTarget.EqMid,
+                MidiTarget.EqHigh -> -12f + normalized * 24f
+                MidiTarget.FilterEnabled,
+                MidiTarget.ReverbEnabled,
+                MidiTarget.DelayEnabled,
+                MidiTarget.DriveEnabled -> if (value >= 64) 1f else 0f
+            }
+            setEffectParam(target.key, targetValue)
+        }
+    }
+
+    private fun loadSetlistProgram(program: Int) {
+        val ids = settings.value.setlistIds
+        if (program !in ids.indices) return
+        val entry = container.instruments.find(ids[program]) ?: return
+        loadInstrument(entry, slot = 0)
+        messageChannel.trySend(context.getString(R.string.midi_program_loaded, entry.displayName))
+    }
+
+    private fun channelAllowed(channel: Int): Boolean {
+        val selected = settings.value.midiChannel
+        return selected == 0 || channel == selected - 1
+    }
+
+    // ------------------------------------------------------------- keyboard
+
+    fun setSustain(on: Boolean) {
+        _sustain.value = on
+        engine.controlChange(0, 64, if (on) 127 else 0)
+        midiRecorder.controlChange(64, if (on) 127 else 0, 0)
+    }
+
+    fun toggleSustain() = setSustain(!_sustain.value)
+
+    fun touchNoteOn(note: Int, rawVelocity: Int) {
+        val shaped = settings.value.velocityCurve.apply(rawVelocity)
+        engine.noteOn(note, shaped, 0)
+        midiRecorder.noteOn(note, shaped, 0)
+    }
+
+    fun touchNoteOff(note: Int) {
+        engine.noteOff(note, 0)
+        midiRecorder.noteOff(note, 0)
+    }
+
+    fun panic() {
+        stopMidiPlayback()
+        for (channel in 0 until 16) {
+            engine.controlChange(channel, 121, 0)
+            midiRecorder.allNotesOff(channel)
+            midiRecorder.controlChange(123, 0, channel)
+        }
+        engine.allSoundOff()
+        _sustain.value = false
+        _lastMidi.value = null
+        clearMidiActiveNotes()
+        _midiActiveNotes.value = emptySet()
+        _midiControls.value = MidiControlState()
+    }
+
+    fun setKeyboardVisible(visible: Boolean) {
+        _keyboardVisible.value = visible
+    }
+
+    fun shiftOctave(delta: Int) {
+        _octave.update { (it + delta).coerceIn(0, 7) }
+    }
+
+    private fun ensureMidiNoteVisible(note: Int) {
+        val base = (_octave.value + 1) * 12
+        if (note < base || note > base + 24) {
+            _octave.value = (note / 12 - 1).coerceIn(0, 7)
+        }
+    }
+
+    // ------------------------------------------------------------- settings
+
+    fun setPerformanceMode(mode: Int) {
+        val value = mode.coerceIn(0, 2)
+        container.settings.update { it.copy(performanceMode = value) }
+        engine.setPerformanceMode(value)
+        if (value != 0) restoreSecondaryFromSettings()
+    }
+
+    fun setSecondaryInstrument(entry: InstrumentEntry?) {
+        if (entry == null) {
+            secondaryLoadJob?.cancel()
+            engine.unloadInstrument(1)
+            _secondaryEntry.value = null
+            _secondaryInstrument.value = null
+            container.settings.update { it.copy(secondaryInstrumentId = null) }
+            return
+        }
+        container.settings.update { it.copy(secondaryInstrumentId = entry.id) }
+        loadInstrument(entry, slot = 1)
+    }
+
+    fun setSplitNote(note: Int) {
+        val value = note.coerceIn(0, 127)
+        container.settings.update { it.copy(splitNote = value) }
+        engine.setSplitNote(value)
+    }
+
+    fun setSecondaryVolume(db: Float) {
+        val value = db.coerceIn(-60f, 12f)
+        container.settings.update { it.copy(secondaryVolumeDb = value) }
+        engine.setSlotVolume(1, value)
+    }
+
+    fun setSecondaryTranspose(semitones: Int) {
+        val value = semitones.coerceIn(-48, 48)
+        container.settings.update { it.copy(secondaryTranspose = value) }
+        engine.setSlotTranspose(1, value)
+    }
+
+    fun setPrimaryTranspose(semitones: Int) {
+        val value = semitones.coerceIn(-48, 48)
+        container.settings.update { it.copy(primaryTranspose = value) }
+        engine.setSlotTranspose(0, value)
+        scheduleProfileSave()
+    }
+
+    fun toggleFavorite(id: String) {
+        val current = settings.value.favoriteIds
+        val updated = if (id in current) current - id else current + id
+        container.settings.update { it.copy(favoriteIds = updated) }
+    }
+
+    fun toggleSetlist(id: String) {
+        val current = settings.value.setlistIds
+        val updated = if (id in current) current - id else current + id
+        container.settings.update { it.copy(setlistIds = updated) }
+    }
+
+    fun setAudioFocus(enabled: Boolean) {
+        container.settings.update { it.copy(audioFocus = enabled) }
+        if (enabled) {
+            if (!audioFocus.request()) {
+                messageChannel.trySend(context.getString(R.string.audio_focus_unavailable))
+            }
+        } else {
+            audioFocus.abandon()
+        }
+    }
+
+    fun setPerInstrumentSettings(enabled: Boolean) {
+        container.settings.update { it.copy(perInstrumentSettings = enabled) }
+        if (enabled) saveCurrentProfileNow()
+    }
+
+    fun setRecordingFormat(format: Int) {
+        if (_recorder.value.active) return
+        container.settings.update { it.copy(recordingFormat = format.coerceIn(0, 2)) }
+    }
+
+    fun setRecordMetronome(enabled: Boolean) {
+        if (_recorder.value.active) return
+        container.settings.update { it.copy(recordMetronome = enabled) }
+        engine.setRecordMetronome(enabled)
+    }
+
+    fun setRecordCountInBars(bars: Int) {
+        if (_recorder.value.active) return
+        container.settings.update { it.copy(recordCountInBars = bars.coerceIn(0, 4)) }
+    }
+
+    fun resetAudioStats() {
+        engine.resetAudioStats()
+        _engineStatus.value = engine.status()
+        messageChannel.trySend(context.getString(R.string.settings_stats_reset))
+    }
+
+    fun exportDiagnostics() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = runCatching {
+                val root = context.getExternalFilesDir(null) ?: context.filesDir
+                val dir = File(root, "diagnostics").apply { mkdirs() }
+                val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+                val file = File(dir, "sfz-player-diagnostics-$stamp.txt")
+                val status = engine.status()
+                val current = settings.value
+                val text = buildString {
+                    appendLine("SFZ Player diagnostics")
+                    appendLine("Generated: ${Date()}")
+                    appendLine("Package: ${context.packageName}")
+                    appendLine("Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+                    appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL}")
+                    appendLine()
+                    appendLine("Audio status:")
+                    appendLine("Engine model: running=${status.running} rate=${status.sampleRate} burst=${status.framesPerBurst} buffer=${status.bufferFrames} latency=${status.latencyMs}ms api=${status.audioApi} sharing=${status.sharingMode} xRuns=${status.xRuns}")
+                    appendLine("DSP load=${status.dspLoad} p99=${status.callbackP99Us}us max=${status.callbackMaxUs}us hint=${status.performanceHint}")
+                    appendLine()
+                    appendLine("Settings:")
+                    appendLine("bufferFrames=${current.bufferFrames} polyphony=${current.polyphony} maxLayers=${current.maxLayersPerNote}")
+                    appendLine("performanceMode=${current.performanceMode} split=${current.splitNote} secondary=${current.secondaryInstrumentId}")
+                    appendLine("secondaryVolume=${current.secondaryVolumeDb} secondaryTranspose=${current.secondaryTranspose}")
+                    appendLine("sampleRate=${current.sampleRate} midiChannel=${current.midiChannel} velocityCurve=${current.velocityCurve}")
+                    appendLine("recordingFormat=${current.recordingFormat} recordMetronome=${current.recordMetronome} countIn=${current.recordCountInBars}")
+                    appendLine("audioFocus=${current.audioFocus} perInstrument=${current.perInstrumentSettings}")
+                    appendLine()
+                    appendLine("Primary instrument: ${_currentInstrument.value?.displayName ?: "none"}")
+                    appendLine("Secondary instrument: ${_secondaryInstrument.value?.displayName ?: "none"}")
+                    appendLine()
+                    appendLine("Load report:")
+                    appendLine(engine.loadReportJson())
+                    appendLine()
+                    appendLine("Effects:")
+                    appendLine(_effects.value.toJson().toString(2))
+                    appendLine()
+                    appendLine("MIDI mappings:")
+                    current.midiMappings.forEach { appendLine("CC ${it.controller} -> ${it.target}") }
+                }
+                file.writeText(text)
+                val uri = FileProvider.getUriForFile(
+                    context,
+                    "${context.packageName}.fileprovider",
+                    file
+                )
+                val intent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    putExtra(Intent.EXTRA_SUBJECT, "SFZ Player diagnostics")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                val chooser = Intent.createChooser(intent, "SFZ Player diagnostics").apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(chooser)
+            }
+            if (result.isFailure) {
+                messageChannel.trySend(context.getString(R.string.settings_diagnostics_failed))
+            }
+        }
+    }
+
+    fun setSampleRate(rate: Int) {
+        val capabilities = audioRoutes.capabilities.value
+        val allowed = rate <= 0 ||
+            (rate <= capabilities.maxSampleRate && rate in capabilities.supportedSampleRates)
+        container.settings.update { it.copy(sampleRate = if (allowed) rate else 0) }
+        restartAudio()
+    }
+
+    fun setBufferFrames(frames: Int) {
+        container.settings.update { it.copy(bufferFrames = frames) }
+        restartAudio()
+    }
+
+    fun setPolyphony(voices: Int) {
+        val value = voices.coerceIn(8, 128)
+        container.settings.update { it.copy(polyphony = value) }
+        engine.setPolyphony(value)
+        scheduleProfileSave()
+    }
+
+    fun setMaxLayersPerNote(layers: Int) {
+        val value = layers.coerceIn(1, 128)
+        container.settings.update { it.copy(maxLayersPerNote = value) }
+        engine.setMaxLayersPerNote(value)
+        scheduleProfileSave()
+    }
+
+    fun setKeepScreenOn(enabled: Boolean) {
+        container.settings.update { it.copy(keepScreenOn = enabled) }
+    }
+
+    fun setTheme(mode: com.astrako.sfzplayer.settings.ThemeMode) {
+        container.settings.update { it.copy(theme = mode) }
+    }
+
+    fun setCustomTheme(colors: com.astrako.sfzplayer.settings.CustomThemeColors) {
+        container.settings.update { it.copy(customTheme = colors) }
+    }
+
+    fun setKeyboardHeight(dp: Int) {
+        container.settings.update { it.copy(keyboardHeightDp = dp.coerceIn(0, 320)) }
+    }
+
+    fun setRecordingTree(uri: Uri?) {
+        if (uri == null) {
+            container.settings.update { it.copy(recordingTreeUri = null) }
+            refreshRecordings()
+            return
+        }
+        try {
+            context.contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            )
+        } catch (_: SecurityException) {
+        }
+        container.settings.update { it.copy(recordingTreeUri = uri.toString()) }
+        refreshRecordings()
+    }
+
+    fun resetSettings() {
+        val currentId = _currentEntry.value?.id
+        container.settings.reset()
+        if (currentId != null) container.settings.setLastInstrument(currentId)
+        val defaults = container.settings.settings.value
+        _metronome.value = MetronomeUiState(
+            bpm = defaults.metronomeBpm,
+            beatsPerBar = defaults.metronomeBeatsPerBar,
+            subdivision = defaults.metronomeSubdivision,
+            volume = defaults.metronomeVolume,
+            sound = defaults.metronomeSound,
+            accent = defaults.metronomeAccent
+        )
+        applyMetronome(_metronome.value)
+        _recorder.update {
+            it.copy(
+                audioEnabled = defaults.recordAudio,
+                midiEnabled = defaults.recordMidi,
+                countIn = false,
+                countInRemainingMs = 0L
+            )
+        }
+        _midiMappings.value = emptyList()
+        _midiLearnTarget.value = null
+        clearMidiActiveNotes()
+        _secondaryEntry.value = null
+        _secondaryInstrument.value = null
+        engine.unloadInstrument(1)
+        engine.setPolyphony(settings.value.polyphony)
+        engine.setMaxLayersPerNote(settings.value.maxLayersPerNote)
+        engine.setPitchBendRange(settings.value.pitchBendRange.toFloat())
+        engine.setRecordMetronome(defaults.recordMetronome)
+        applyPerformanceSettings()
+        if (defaults.audioFocus) audioFocus.request() else audioFocus.abandon()
+        startAudioEngine()
+        syncBackgroundAudio()
+        messageChannel.trySend(context.getString(R.string.settings_reset_done))
+    }
+
+    fun onAppPaused() {
+        saveCurrentProfileNow()
+        stopMidiPlayback()
+        engine.allSoundOff()
+        _sustain.value = false
+        engine.controlChange(0, 64, 0)
+        clearMidiActiveNotes()
+        countInJob?.cancel()
+        countInJob = null
+        _recorder.update { it.copy(countIn = false, countInRemainingMs = 0L) }
+    }
+
+    fun checkBluetoothPermission(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
+        return ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.BLUETOOTH_CONNECT
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        saveCurrentProfileNow()
+        profileSaveJob?.cancel()
+        stopMidiPlayback()
+        if (_recorder.value.active) stopRecording()
+        countInJob?.cancel()
+        recorderTimerJob?.cancel()
+        loadJob?.cancel()
+        secondaryLoadJob?.cancel()
+        importJob?.cancel()
+        midi.close()
+        audioRoutes.close()
+        audioFocus.abandon()
+        AudioKeepAliveService.stop(context)
+        engine.allSoundOff()
+        engine.destroy()
+    }
+
+    companion object {
+        fun noteName(note: Int): String {
+            val names = arrayOf("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
+            val octave = note / 12 - 1
+            return "${names[note.mod(12)]}$octave"
+        }
+    }
+}
