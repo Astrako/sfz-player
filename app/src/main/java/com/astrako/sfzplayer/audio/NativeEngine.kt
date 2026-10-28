@@ -141,6 +141,10 @@ class NativeEngine {
         if (handle != 0L) nativeSetPitchBendRange(handle, semitones)
     }
 
+    fun setChannelPitchBendRange(channel: Int, semitones: Float) {
+        if (handle != 0L) nativeSetChannelPitchBendRange(handle, channel, semitones)
+    }
+
     fun setPolyphony(voices: Int) {
         if (handle != 0L) nativeSetPolyphony(handle, voices)
     }
@@ -353,6 +357,11 @@ class NativeEngine {
     private external fun nativeAllSoundOff(handle: Long)
     private external fun nativeSetMasterGain(handle: Long, db: Float)
     private external fun nativeSetPitchBendRange(handle: Long, semitones: Float)
+    private external fun nativeSetChannelPitchBendRange(
+        handle: Long,
+        channel: Int,
+        semitones: Float
+    )
     private external fun nativeSetPolyphony(handle: Long, voices: Int)
     private external fun nativeSetMaxLayersPerNote(handle: Long, layers: Int)
     private external fun nativeSetPerformanceMode(handle: Long, mode: Int)

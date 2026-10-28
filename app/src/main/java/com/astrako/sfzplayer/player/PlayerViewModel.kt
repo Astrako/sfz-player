@@ -24,6 +24,7 @@ import com.astrako.sfzplayer.library.ImportException
 import com.astrako.sfzplayer.library.ImportFailure
 import com.astrako.sfzplayer.library.ImportProgress
 import com.astrako.sfzplayer.library.InstrumentEntry
+import com.astrako.sfzplayer.midi.MidiClockTracker
 import com.astrako.sfzplayer.midi.MidiController
 import com.astrako.sfzplayer.midi.MidiDeviceDescriptor
 import com.astrako.sfzplayer.midi.MidiEvent
@@ -66,6 +67,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.pow
+import kotlin.math.roundToInt
 
 data class Telemetry(
     val meterLeft: Float = 0f,
@@ -193,11 +195,9 @@ class PlayerViewModel(application: Application) :
 
     private val _effects = MutableStateFlow(container.settings.loadEffects())
     val effects: StateFlow<EffectsState> = _effects.asStateFlow()
-    private val effectsUndo = ArrayDeque<EffectsState>()
+    private val effectsHistory = EffectsHistory()
     private val _canUndo = MutableStateFlow(false)
     val canUndo: StateFlow<Boolean> = _canUndo.asStateFlow()
-    private var lastEffectKey: String? = null
-    private var lastEffectChangeAt = 0L
 
     private val recordingStore = RecordingStore(context)
     private val midiRecorder = MidiRecorder()
@@ -248,6 +248,11 @@ class PlayerViewModel(application: Application) :
 
     private val _lastMidi = MutableStateFlow<String?>(null)
     val lastMidi: StateFlow<String?> = _lastMidi.asStateFlow()
+
+    private val midiClockTracker = MidiClockTracker()
+    private var midiClockPulseCount = 0
+    private val _midiClockBpm = MutableStateFlow(0f)
+    val midiClockBpm: StateFlow<Float> = _midiClockBpm.asStateFlow()
 
     private val _midiLearnTarget = MutableStateFlow<String?>(null)
     val midiLearnTarget: StateFlow<String?> = _midiLearnTarget.asStateFlow()
@@ -405,6 +410,7 @@ class PlayerViewModel(application: Application) :
                 engine.setPolyphony(current.polyphony)
                 engine.setMaxLayersPerNote(current.maxLayersPerNote)
                 engine.setPitchBendRange(current.pitchBendRange.toFloat())
+                applyMpePitchBendRanges()
                 engine.setRecordMetronome(current.recordMetronome)
                 applyPerformanceSettings()
                 applyMetronome(_metronome.value)
@@ -627,7 +633,7 @@ class PlayerViewModel(application: Application) :
                 ?.let { runCatching { EffectsState.fromJson(JSONObject(it)) }.getOrNull() }
             if (effects != null) {
                 _effects.value = effects
-                effectsUndo.clear()
+                effectsHistory.clear()
                 _canUndo.value = false
                 _baseEffects.value = effects
                 engine.applyEffects(effects)
@@ -877,25 +883,17 @@ class PlayerViewModel(application: Application) :
     }
 
     private fun rememberEffectsForUndo(key: String) {
-        val now = SystemClock.elapsedRealtime()
-        if (key != lastEffectKey || now - lastEffectChangeAt > 600L) {
-            effectsUndo.addLast(_effects.value)
-            while (effectsUndo.size > 30) effectsUndo.removeFirst()
-        }
-        lastEffectKey = key
-        lastEffectChangeAt = now
-        _canUndo.value = effectsUndo.isNotEmpty()
+        effectsHistory.record(_effects.value, key, SystemClock.elapsedRealtime())
+        _canUndo.value = effectsHistory.canUndo
     }
 
     fun undoEffects() {
-        if (effectsUndo.isEmpty()) return
-        val previous = effectsUndo.removeLast()
+        val previous = effectsHistory.undo() ?: return
         _effects.value = previous
         engine.applyEffects(previous)
         container.settings.saveEffects(previous)
         saveCurrentProfileNow()
-        lastEffectKey = null
-        _canUndo.value = effectsUndo.isNotEmpty()
+        _canUndo.value = effectsHistory.canUndo
         messageChannel.trySend(context.getString(R.string.effects_undone))
     }
 
@@ -1593,6 +1591,39 @@ class PlayerViewModel(application: Application) :
         val value = semitones.coerceIn(1, 24)
         container.settings.update { it.copy(pitchBendRange = value) }
         engine.setPitchBendRange(value.toFloat())
+        applyMpePitchBendRanges()
+    }
+
+    fun setMpeEnabled(enabled: Boolean) {
+        container.settings.update { it.copy(mpeEnabled = enabled) }
+        applyMpePitchBendRanges()
+    }
+
+    fun setMpePitchBendRange(semitones: Int) {
+        val value = semitones.coerceIn(1, 96)
+        container.settings.update { it.copy(mpePitchBendRange = value) }
+        applyMpePitchBendRanges()
+    }
+
+    fun setMidiClockSync(enabled: Boolean) {
+        container.settings.update { it.copy(midiClockSync = enabled) }
+        if (!enabled) {
+            midiClockTracker.reset()
+            midiClockPulseCount = 0
+            _midiClockBpm.value = 0f
+        }
+    }
+
+    private fun applyMpePitchBendRanges() {
+        val current = settings.value
+        for (channel in 0 until 16) {
+            val semitones = if (current.mpeEnabled && channel != 0) {
+                current.mpePitchBendRange
+            } else {
+                current.pitchBendRange
+            }
+            engine.setChannelPitchBendRange(channel, semitones.toFloat())
+        }
     }
 
     fun setVelocityCurve(curve: com.astrako.sfzplayer.settings.VelocityCurve) {
@@ -1603,6 +1634,31 @@ class PlayerViewModel(application: Application) :
     fun setTouchVelocity(enabled: Boolean) {
         container.settings.update { it.copy(touchVelocity = enabled) }
         scheduleProfileSave()
+    }
+
+    override fun onMidiRealtime(message: Int) {
+        if (!settings.value.midiClockSync) return
+        when (message) {
+            0xF8 -> {
+                midiClockPulseCount++
+                val bpm = midiClockTracker.pulse(System.nanoTime()) ?: return
+                if (midiClockPulseCount % 6 == 0) {
+                    _midiClockBpm.value = bpm.toFloat()
+                }
+                if (midiClockPulseCount % 24 == 0) {
+                    setMetronomeBpm(bpm.roundToInt())
+                }
+            }
+            0xFA, 0xFB -> {
+                midiClockTracker.reset()
+                midiClockPulseCount = 0
+            }
+            0xFC -> {
+                midiClockTracker.reset()
+                midiClockPulseCount = 0
+                _midiClockBpm.value = 0f
+            }
+        }
     }
 
     override fun onMidiEvent(event: MidiEvent) {
@@ -1811,6 +1867,7 @@ class PlayerViewModel(application: Application) :
     }
 
     private fun channelAllowed(channel: Int): Boolean {
+        if (settings.value.mpeEnabled) return true
         val selected = settings.value.midiChannel
         return selected == 0 || channel == selected - 1
     }

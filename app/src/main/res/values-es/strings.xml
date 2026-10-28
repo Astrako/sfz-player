@@ -250,6 +250,13 @@
     <string name="midi_channel_number">Canal %1$d</string>
     <string name="midi_pitch_bend_range">Rango de pitch bend</string>
     <string name="midi_pitch_bend_value">±%1$d semitonos</string>
+    <string name="midi_mpe">MPE</string>
+    <string name="midi_mpe_desc">Expresión por nota y por canal para controladores MPE; se aceptan todos los canales MIDI.</string>
+    <string name="midi_mpe_range">Pitch bend de miembros</string>
+    <string name="midi_mpe_range_value">±%1$d semitonos</string>
+    <string name="midi_clock_sync">MIDI Clock</string>
+    <string name="midi_clock_sync_desc">Sigue los mensajes de reloj 24-PPQN entrantes y actualiza el tempo del metrónomo.</string>
+    <string name="midi_clock_bpm">%1$d BPM</string>
     <string name="midi_velocity_curve">Curva de velocidad</string>
     <string name="midi_velocity_very_soft">Muy suave</string>
     <string name="midi_velocity_soft">Suave</string>

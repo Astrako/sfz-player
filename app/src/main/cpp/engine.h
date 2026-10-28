@@ -107,6 +107,11 @@ public:
         pitchBendRange_.store(value);
         for (auto& channel : channels_) channel.bendRange = value;
     }
+    void setChannelPitchBendRange(int channel, float semitones) {
+        if (channel < 0 || channel >= static_cast<int>(channels_.size())) return;
+        channels_[static_cast<size_t>(channel)].bendRange =
+            clampf(semitones, 0.0f, 96.0f);
+    }
     void setPolyphony(int voices) {
         const int value = clampi(voices, 8, kMaxPolyphony);
         polyphony_.store(value);

@@ -83,6 +83,7 @@ fun MidiScreen(
     val connected by viewModel.connectedMidi.collectAsStateWithLifecycle()
     val connecting by viewModel.connectingMidi.collectAsStateWithLifecycle()
     val lastMidi by viewModel.lastMidi.collectAsStateWithLifecycle()
+    val midiClockBpm by viewModel.midiClockBpm.collectAsStateWithLifecycle()
     val sustain by viewModel.sustain.collectAsStateWithLifecycle()
     val midiControls by viewModel.midiControls.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -560,7 +561,59 @@ fun MidiScreen(
                     inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest
                 )
             )
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(10.dp))
+            ToggleRow(
+                title = stringResource(R.string.midi_mpe),
+                subtitle = stringResource(R.string.midi_mpe_desc),
+                checked = settings.mpeEnabled,
+                onCheckedChange = viewModel::setMpeEnabled
+            )
+            if (settings.mpeEnabled) {
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = stringResource(R.string.midi_mpe_range),
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.weight(1f)
+                    )
+                    StatusChip(
+                        text = stringResource(
+                            R.string.midi_mpe_range_value,
+                            settings.mpePitchBendRange
+                        ),
+                        accent = MaterialTheme.colorScheme.tertiary
+                    )
+                }
+                Slider(
+                    value = settings.mpePitchBendRange.toFloat(),
+                    onValueChange = { viewModel.setMpePitchBendRange(it.roundToInt()) },
+                    valueRange = 1f..96f,
+                    steps = 94,
+                    colors = SliderDefaults.colors(
+                        thumbColor = MaterialTheme.colorScheme.tertiary,
+                        activeTrackColor = MaterialTheme.colorScheme.tertiary,
+                        inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+                    )
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            ToggleRow(
+                title = stringResource(R.string.midi_clock_sync),
+                subtitle = stringResource(R.string.midi_clock_sync_desc),
+                checked = settings.midiClockSync,
+                onCheckedChange = viewModel::setMidiClockSync
+            )
+            if (settings.midiClockSync && midiClockBpm > 0f) {
+                Spacer(Modifier.height(4.dp))
+                StatusChip(
+                    text = stringResource(
+                        R.string.midi_clock_bpm,
+                        midiClockBpm.roundToInt()
+                    ),
+                    accent = MaterialTheme.colorScheme.primary
+                )
+            }
+            Spacer(Modifier.height(12.dp))
             Text(
                 text = stringResource(R.string.midi_velocity_curve),
                 style = MaterialTheme.typography.titleSmall

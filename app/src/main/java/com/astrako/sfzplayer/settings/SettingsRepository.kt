@@ -92,6 +92,9 @@ data class AppSettings(
     val bufferFrames: Int = 0,
     val midiChannel: Int = 0,
     val pitchBendRange: Int = 2,
+    val mpeEnabled: Boolean = false,
+    val mpePitchBendRange: Int = 48,
+    val midiClockSync: Boolean = false,
     val velocityCurve: VelocityCurve = VelocityCurve.Linear,
     val touchVelocity: Boolean = true,
     val polyphony: Int = 64,
@@ -139,7 +142,10 @@ class SettingsRepository(context: Context) {
         sampleRate = prefs.getInt(KEY_SAMPLE_RATE, 0),
         bufferFrames = prefs.getInt(KEY_BUFFER_FRAMES, 0),
         midiChannel = prefs.getInt(KEY_MIDI_CHANNEL, 0),
-        pitchBendRange = prefs.getInt(KEY_PITCH_BEND, 2),
+        pitchBendRange = prefs.getInt(KEY_PITCH_BEND, 2).coerceIn(1, 24),
+        mpeEnabled = prefs.getBoolean(KEY_MPE_ENABLED, false),
+        mpePitchBendRange = prefs.getInt(KEY_MPE_PITCH_BEND, 48).coerceIn(1, 96),
+        midiClockSync = prefs.getBoolean(KEY_MIDI_CLOCK_SYNC, false),
         velocityCurve = runCatching {
             VelocityCurve.valueOf(prefs.getString(KEY_VELOCITY_CURVE, VelocityCurve.Linear.name)!!)
         }.getOrDefault(VelocityCurve.Linear),
@@ -199,6 +205,9 @@ class SettingsRepository(context: Context) {
             .putInt(KEY_BUFFER_FRAMES, updated.bufferFrames)
             .putInt(KEY_MIDI_CHANNEL, updated.midiChannel)
             .putInt(KEY_PITCH_BEND, updated.pitchBendRange)
+            .putBoolean(KEY_MPE_ENABLED, updated.mpeEnabled)
+            .putInt(KEY_MPE_PITCH_BEND, updated.mpePitchBendRange)
+            .putBoolean(KEY_MIDI_CLOCK_SYNC, updated.midiClockSync)
             .putString(KEY_VELOCITY_CURVE, updated.velocityCurve.name)
             .putBoolean(KEY_TOUCH_VELOCITY, updated.touchVelocity)
             .putInt(KEY_POLYPHONY, updated.polyphony)
@@ -343,6 +352,9 @@ class SettingsRepository(context: Context) {
         private const val KEY_BUFFER_FRAMES = "buffer_frames"
         private const val KEY_MIDI_CHANNEL = "midi_channel"
         private const val KEY_PITCH_BEND = "pitch_bend"
+        private const val KEY_MPE_ENABLED = "mpe_enabled"
+        private const val KEY_MPE_PITCH_BEND = "mpe_pitch_bend"
+        private const val KEY_MIDI_CLOCK_SYNC = "midi_clock_sync"
         private const val KEY_VELOCITY_CURVE = "velocity_curve"
         private const val KEY_TOUCH_VELOCITY = "touch_velocity"
         private const val KEY_POLYPHONY = "polyphony"

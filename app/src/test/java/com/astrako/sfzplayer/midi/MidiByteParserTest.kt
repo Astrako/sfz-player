@@ -29,19 +29,26 @@ class MidiByteParserTest {
     }
 
     @Test
-    fun skipsSysExAndRealtime() {
+    fun skipsSysExAndForwardsRealtime() {
         val events = mutableListOf<MidiEvent>()
-        val parser = MidiByteParser { events.add(it) }
+        val realtime = mutableListOf<Int>()
+        val parser = MidiByteParser(
+            onEvent = { events.add(it) },
+            onRealtime = { realtime.add(it) }
+        )
         parser.feed(
             byteArrayOf(
                 0xF0.toByte(), 1, 2, 0xF7.toByte(),
                 0xF8.toByte(),
-                0x91.toByte(), 64, 80
+                0x91.toByte(), 64, 80,
+                0xFA.toByte(),
+                0xF8.toByte()
             ),
             0,
-            8
+            10
         )
         assertEquals(1, events.size)
         assertEquals(MidiEvent.NoteOn(64, 80, 1), events[0])
+        assertEquals(listOf(0xF8, 0xFA, 0xF8), realtime)
     }
 }

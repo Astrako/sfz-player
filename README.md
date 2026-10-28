@@ -4,13 +4,13 @@ Android sampler for **SFZ** and **SoundFont2 (SF2)** instruments, built with a n
 
 ## Deliverable
 
-- Signed release APK: [`dist/sfz-player-1.4.0.apk`](dist/sfz-player-1.4.0.apk)
-- SHA-256: [`dist/sfz-player-1.4.0.apk.sha256`](dist/sfz-player-1.4.0.apk.sha256)
+- Signed release APK: [`dist/sfz-player-1.5.0.apk`](dist/sfz-player-1.5.0.apk)
+- SHA-256: [`dist/sfz-player-1.5.0.apk.sha256`](dist/sfz-player-1.5.0.apk.sha256)
 - Signature report: [`dist/APK-SIGNATURE.txt`](dist/APK-SIGNATURE.txt)
 - APK metadata: [`dist/APK-INFO.txt`](dist/APK-INFO.txt)
 - Full documentation: [`dist/README.md`](dist/README.md)
 
-Package: `com.astrako.sfzplayer` · version 1.4.0 · minSdk 26 · targetSdk 35.
+Package: `com.astrako.sfzplayer` · version 1.5.0 · minSdk 26 · targetSdk 35.
 
 ## Highlights
 
@@ -20,7 +20,8 @@ Package: `com.astrako.sfzplayer` · version 1.4.0 · minSdk 26 · targetSdk 35.
 - Dual-instrument **Layer/Split** performance mode, with per-slot volume and transpose.
 - MIDI Learn for mapping hardware knobs and faders to effect parameters, plus favorites, an ordered setlist and Program Change instrument switching.
 - WAV, AIFF, FLAC, OGG and MP3 samples.
-- USB/Bluetooth MIDI with last-device auto-reconnect, standard CC performance controls (volume, pan, expression, modulation, sustain, soft pedal, brightness, resonance and pitch-bend RPN), channel/poly aftertouch and on-screen key feedback.
+- USB/Bluetooth MIDI with last-device auto-reconnect, standard CC performance controls (volume, pan, expression, modulation, sustain, soft pedal, brightness, resonance and pitch-bend RPN), channel/poly aftertouch, **MPE** note-per-channel expression and on-screen key feedback.
+- **MIDI Clock sync:** follows incoming 24-PPQN clock and updates the metronome tempo with smoothing and a live BPM readout.
 - Audio output capability detection: the sample-rate choices follow the current Android route (built-in jack, USB interface or Bluetooth), so a 48 kHz phone cannot be forced to 96 kHz but a connected 96 kHz USB interface can be selected.
 - Configurable polyphony from 8 to 128 voices and a low-latency buffer setting with Auto, Minimum (one burst) and 64/128/256-frame options; the minimum mode falls back to Auto if the device reports dropouts.
 - Audio focus with graceful note stopping during calls and interruptions.

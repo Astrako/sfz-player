@@ -156,6 +156,14 @@ Java_com_astrako_sfzplayer_audio_NativeEngine_nativeSetPitchBendRange(JNIEnv*, j
 }
 
 JNIEXPORT void JNICALL
+Java_com_astrako_sfzplayer_audio_NativeEngine_nativeSetChannelPitchBendRange(
+    JNIEnv*, jobject, jlong handle, jint channel, jfloat semitones) {
+    if (auto* engine = engineFrom(handle)) {
+        engine->setChannelPitchBendRange(channel, semitones);
+    }
+}
+
+JNIEXPORT void JNICALL
 Java_com_astrako_sfzplayer_audio_NativeEngine_nativeSetPolyphony(JNIEnv*, jobject, jlong handle,
                                                                   jint voices) {
     if (auto* engine = engineFrom(handle)) engine->setPolyphony(voices);

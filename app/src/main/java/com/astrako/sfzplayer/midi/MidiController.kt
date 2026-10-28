@@ -55,6 +55,7 @@ class MidiController(private val context: Context) {
     interface Listener {
         fun onMidiEvent(event: MidiEvent)
         fun onMidiError(message: String)
+        fun onMidiRealtime(message: Int) {}
     }
 
     var listener: Listener? = null
@@ -181,7 +182,10 @@ class MidiController(private val context: Context) {
                 return
             }
             val receiver = object : MidiReceiver(1024) {
-                private val parser = MidiByteParser { event -> listener?.onMidiEvent(event) }
+                private val parser = MidiByteParser(
+                    onEvent = { event -> listener?.onMidiEvent(event) },
+                    onRealtime = { message -> listener?.onMidiRealtime(message) }
+                )
                 override fun onSend(data: ByteArray, offset: Int, count: Int, timestamp: Long) {
                     parser.feed(data, offset, count)
                 }
@@ -233,10 +237,14 @@ class MidiController(private val context: Context) {
 }
 
 /**
- * Parses a raw MIDI byte stream with running status. SysEx and realtime bytes
- * are skipped; channel voice messages are forwarded to the listener.
+ * Parses a raw MIDI byte stream with running status. SysEx is ignored,
+ * realtime messages are forwarded separately and channel voice messages are
+ * forwarded to the listener.
  */
-internal class MidiByteParser(private val onEvent: (MidiEvent) -> Unit) {
+internal class MidiByteParser(
+    private val onRealtime: (Int) -> Unit = {},
+    private val onEvent: (MidiEvent) -> Unit
+) {
     private var status = 0
     private var needed = 0
     private var received = 0
@@ -249,7 +257,10 @@ internal class MidiByteParser(private val onEvent: (MidiEvent) -> Unit) {
         while (index < end) {
             val value = bytes[index].toInt() and 0xFF
             index++
-            if (value >= 0xF8) continue
+            if (value >= 0xF8) {
+                onRealtime(value)
+                continue
+            }
             if (inSysEx) {
                 if (value == 0xF7) inSysEx = false
                 continue
