@@ -32,6 +32,14 @@ struct EnvelopeSpec {
     float velocityTrack = 0.0f;
 };
 
+struct RegionModulator {
+    uint16_t source = 0;
+    uint16_t destination = 0;
+    int16_t amount = 0;
+    uint16_t amountSource = 0;
+    uint16_t transform = 0;
+};
+
 struct Region {
     std::string samplePath;
     std::string sampleName;
@@ -110,6 +118,10 @@ struct Region {
     int switchLast = -1;
     int switchDefault = -1;
     int switchPrevious = -1;
+
+    // SoundFont2 modulators evaluated when the voice starts. Kept as raw
+    // records so the voice can apply the source curve and transform.
+    std::vector<RegionModulator> sf2Modulators;
 
     bool matchesKey(int note) const { return note >= keyLow && note <= keyHigh; }
     bool matchesVelocity(int velocity) const {

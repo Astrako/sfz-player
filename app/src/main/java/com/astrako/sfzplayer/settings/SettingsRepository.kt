@@ -172,7 +172,7 @@ class SettingsRepository(context: Context) {
         recordAudio = prefs.getBoolean(KEY_RECORD_AUDIO, true),
         recordMidi = prefs.getBoolean(KEY_RECORD_MIDI, true),
         recordMetronome = prefs.getBoolean(KEY_RECORD_METRONOME, false),
-        recordingFormat = prefs.getInt(KEY_RECORDING_FORMAT, 0).coerceIn(0, 2),
+        recordingFormat = prefs.getInt(KEY_RECORDING_FORMAT, 0).coerceIn(0, 4),
         recordCountInBars = prefs.getInt(KEY_RECORD_COUNT_IN, 0).coerceIn(0, 4),
         recordMaxMinutes = prefs.getInt(KEY_RECORD_MAX_MINUTES, 0).coerceIn(0, 240),
         recordingTreeUri = prefs.getString(KEY_RECORDING_TREE_URI, null),

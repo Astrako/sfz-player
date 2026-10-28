@@ -90,7 +90,12 @@ class RecordingStore(private val context: Context) {
         val folder = runCatching { DocumentFile.fromTreeUri(context, treeUri) }.getOrNull()
             ?: return null
         if (!folder.canWrite()) return null
-        val mime = if (extension == "mid") "audio/midi" else "audio/wav"
+        val mime = when (extension) {
+            "mid" -> "audio/midi"
+            "flac" -> "audio/flac"
+            "ogg" -> "audio/ogg"
+            else -> "audio/wav"
+        }
         val expectedName = "$baseName.$extension"
         var document = runCatching {
             folder.createFile(mime, expectedName)
@@ -154,10 +159,10 @@ class RecordingStore(private val context: Context) {
         val items = mutableListOf<RecordingFile>()
         appRoot.listFiles()?.forEach { file ->
             val ext = file.extension.lowercase(Locale.US)
-            if (file.isFile && ext in setOf("wav", "mid", "midi", "rtx")) {
+            if (file.isFile && ext in setOf("wav", "flac", "ogg", "mid", "midi", "rtx")) {
                 items += RecordingFile(
                     name = normalizeName(file.name),
-                    audio = ext == "wav",
+                    audio = ext in setOf("wav", "flac", "ogg"),
                     sizeBytes = file.length(),
                     modifiedAt = file.lastModified(),
                     filePath = file.absolutePath,
@@ -173,10 +178,12 @@ class RecordingStore(private val context: Context) {
                 if (!document.isFile) return@forEach
                 val name = document.name ?: return@forEach
                 val extension = name.substringAfterLast('.', "").lowercase(Locale.US)
-                if (extension !in setOf("wav", "mid", "midi", "rtx")) return@forEach
+                if (extension !in setOf("wav", "flac", "ogg", "mid", "midi", "rtx")) {
+                    return@forEach
+                }
                 items += RecordingFile(
                     name = normalizeName(name),
-                    audio = extension == "wav",
+                    audio = extension in setOf("wav", "flac", "ogg"),
                     sizeBytes = document.length(),
                     modifiedAt = document.lastModified().takeIf { it > 0L }
                         ?: System.currentTimeMillis(),
@@ -226,6 +233,10 @@ class RecordingStore(private val context: Context) {
         null
     }.getOrNull()
 
-    fun mimeType(recording: RecordingFile): String =
-        if (recording.audio) "audio/wav" else "audio/midi"
+    fun mimeType(recording: RecordingFile): String = when (recording.extension) {
+        "flac" -> "audio/flac"
+        "ogg" -> "audio/ogg"
+        "mid", "midi" -> "audio/midi"
+        else -> "audio/wav"
+    }
 }

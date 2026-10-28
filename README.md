@@ -4,19 +4,19 @@ Android sampler for **SFZ** and **SoundFont2 (SF2)** instruments, built with a n
 
 ## Deliverable
 
-- Signed release APK: [`dist/sfz-player-1.5.0.apk`](dist/sfz-player-1.5.0.apk)
-- SHA-256: [`dist/sfz-player-1.5.0.apk.sha256`](dist/sfz-player-1.5.0.apk.sha256)
+- Signed release APK: [`dist/sfz-player-1.6.0.apk`](dist/sfz-player-1.6.0.apk)
+- SHA-256: [`dist/sfz-player-1.6.0.apk.sha256`](dist/sfz-player-1.6.0.apk.sha256)
 - Signature report: [`dist/APK-SIGNATURE.txt`](dist/APK-SIGNATURE.txt)
 - APK metadata: [`dist/APK-INFO.txt`](dist/APK-INFO.txt)
 - Full documentation: [`dist/README.md`](dist/README.md)
 
-Package: `com.astrako.sfzplayer` · version 1.5.0 · minSdk 26 · targetSdk 35.
+Package: `com.astrako.sfzplayer` · version 1.6.0 · minSdk 26 · targetSdk 35.
 
 ## Highlights
 
 - Native low-latency audio via Oboe/AAudio, with a lock-free audio event queue, atomic instrument snapshot and Android performance hints.
 - Large-instrument optimizations: per-note region index, sample prefaulting, click-free voice stealing, same-note retrigger choking, per-note layer cap and adaptive polyphony.
-- SFZ v1/v2 parser with an extended opcode set, loop crossfade, multimode voice filters, LFOs, unsupported-opcode reporting and a detailed loaded-file dialog; SoundFont2 loader with preset picker, `sm24` support and basic LFO generators.
+- SFZ v1/v2 parser with an extended opcode set, loop crossfade, multimode voice filters, LFOs, unsupported-opcode reporting and a detailed loaded-file dialog; SoundFont2 loader with preset picker, `sm24` support, LFO generators and a note-on modulation engine for pmod/imod records.
 - Dual-instrument **Layer/Split** performance mode, with per-slot volume and transpose.
 - MIDI Learn for mapping hardware knobs and faders to effect parameters, plus favorites, an ordered setlist and Program Change instrument switching.
 - WAV, AIFF, FLAC, OGG and MP3 samples.
@@ -25,7 +25,7 @@ Package: `com.astrako.sfzplayer` · version 1.5.0 · minSdk 26 · targetSdk 35.
 - Audio output capability detection: the sample-rate choices follow the current Android route (built-in jack, USB interface or Bluetooth), so a 48 kHz phone cannot be forced to 96 kHz but a connected 96 kHz USB interface can be selected.
 - Configurable polyphony from 8 to 128 voices and a low-latency buffer setting with Auto, Minimum (one burst) and 64/128/256-frame options; the minimum mode falls back to Auto if the device reports dropouts.
 - Audio focus with graceful note stopping during calls and interruptions.
-- Per-instrument effects/polyphony/velocity/transpose profiles, 16/24-bit and 32-bit-float WAV recording, optional metronome in the recording, count-in and local diagnostics export.
+- Per-instrument effects/polyphony/velocity/transpose profiles, 16/24-bit and 32-bit-float WAV, FLAC and OGG Vorbis recording, optional metronome in the recording, count-in and local diagnostics export.
 - Ten-band master equalizer, block-detected stereo compressor, configurable output limiter with optional lookahead, resonant low-pass/high-pass/band-pass filter, drive, phaser, tremolo, chorus, delay and reverb, plus effect presets.
 - Preset import/export, undo for effect changes, quick effect toggles for all dynamics processors and MIDI Learn targets for compressor and limiter.
 - Configurable metronome with seven sounds (including a mechanical tick-tock), tap tempo, beats per bar, subdivisions and accent; the metronome auto-enabled by recording count-in stops again when the recording ends.

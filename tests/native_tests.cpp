@@ -1,13 +1,18 @@
 #include "audio_config.h"
 #include "common.h"
 #include "effects.h"
+#include "recorder.h"
+#include "sf2_modulation.h"
 #include "sfz.h"
 
+#include <array>
 #include <cassert>
 #include <cmath>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -131,6 +136,77 @@ void testSfzOpcodes() {
     std::cout << "SFZ parser opcodes: ok\n";
 }
 
+void testSf2ModulatorMath() {
+    sfz::Sf2ModSourceState state;
+    state.note = 60;
+    state.velocity = 64;
+    std::array<float, 128> cc{};
+    cc[1] = 0.5f;
+    state.cc = cc.data();
+    sfz::RegionModulator velocityToAttenuation;
+    velocityToAttenuation.source = 2; // note-on velocity
+    velocityToAttenuation.destination = 48;
+    velocityToAttenuation.amount = 960;
+    const float value = sfz::sf2ModulatorValue(velocityToAttenuation, state);
+    assert(value > 470.0f && value < 490.0f); // 960 * 64/127
+
+    sfz::RegionModulator ccAmount = velocityToAttenuation;
+    ccAmount.amountSource = 0x81; // CC1
+    const float scaled = sfz::sf2ModulatorValue(ccAmount, state);
+    assert(scaled > 235.0f && scaled < 245.0f); // value * 0.5
+
+    sfz::RegionModulator decreasingVelocity;
+    decreasingVelocity.source = 2 | (1 << 8); // negative unipolar
+    decreasingVelocity.destination = 8;
+    decreasingVelocity.amount = -2400;
+    const float decreased = sfz::sf2ModulatorValue(decreasingVelocity, state);
+    assert(decreased < -1100.0f && decreased > -1200.0f);
+
+    std::cout << "SF2 modulator math: ok\n";
+}
+
+void testRecorderFormats() {
+    constexpr int sampleRate = 48000;
+    constexpr int frames = sampleRate;
+    std::vector<float> audio(static_cast<size_t>(frames) * 2);
+    for (int i = 0; i < frames; ++i) {
+        const float sample = 0.25f * std::sin(
+            2.0f * sfz::kPi * 440.0f * static_cast<float>(i) /
+            static_cast<float>(sampleRate));
+        audio[static_cast<size_t>(i) * 2] = sample;
+        audio[static_cast<size_t>(i) * 2 + 1] = sample;
+    }
+    const auto dir = std::filesystem::temp_directory_path() / "sfz-player-recorder-test";
+    std::filesystem::create_directories(dir);
+    const std::pair<sfz::RecordingFormat, const char*> formats[] = {
+        {sfz::RecordingFormat::Flac, "test.flac"},
+        {sfz::RecordingFormat::OggVorbis, "test.ogg"}
+    };
+    for (const auto& [format, name] : formats) {
+        const auto path = dir / name;
+        sfz::AudioRecorder recorder;
+        std::string error;
+        assert(recorder.start(path.string(), sampleRate, format, error));
+        for (int offset = 0; offset < frames; offset += 512) {
+            recorder.capture(audio.data() + static_cast<size_t>(offset) * 2,
+                             std::min(512, frames - offset));
+        }
+        recorder.stop();
+        assert(recorder.lastFrames() == frames);
+        std::ifstream in(path, std::ios::binary);
+        assert(in.good());
+        char magic[4]{};
+        in.read(magic, 4);
+        const bool flac = format == sfz::RecordingFormat::Flac;
+        assert(std::memcmp(magic, flac ? "fLaC" : "OggS", 4) == 0);
+        in.seekg(0, std::ios::end);
+        assert(in.tellg() > 1000);
+        in.close();
+    }
+    std::filesystem::remove_all(dir);
+    std::cout << "recorder FLAC/OGG: ok\n";
+}
+
 void testSfzMalformedInput() {
     const auto dir = std::filesystem::temp_directory_path() / "sfz-player-malformed-test";
     std::filesystem::create_directories(dir);
@@ -152,6 +228,8 @@ void testSfzMalformedInput() {
 int main() {
     testBufferMath();
     testDynamicsProcessor();
+    testSf2ModulatorMath();
+    testRecorderFormats();
     testSfzOpcodes();
     testSfzMalformedInput();
     std::cout << "native tests: all ok\n";

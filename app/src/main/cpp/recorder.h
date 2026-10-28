@@ -3,6 +3,7 @@
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -10,10 +11,14 @@
 
 namespace sfz {
 
-enum class WavFormat : int {
-    Pcm16 = 0,
-    Pcm24 = 1,
-    Float32 = 2
+struct OggVorbisEncoder;
+
+enum class RecordingFormat : int {
+    WavPcm16 = 0,
+    WavPcm24 = 1,
+    WavFloat32 = 2,
+    Flac = 3,
+    OggVorbis = 4
 };
 
 // Lock-free capture path for the master output. Audio callbacks only append
@@ -27,7 +32,8 @@ public:
     AudioRecorder(const AudioRecorder&) = delete;
     AudioRecorder& operator=(const AudioRecorder&) = delete;
 
-    bool start(const std::string& path, int sampleRate, WavFormat format, std::string& error);
+    bool start(const std::string& path, int sampleRate, RecordingFormat format,
+               std::string& error);
     void stop();
     [[nodiscard]] bool active() const { return active_.load(std::memory_order_acquire); }
     void capture(const float* interleavedStereo, int frames);
@@ -43,6 +49,12 @@ public:
 private:
     void writerLoop();
     void writeHeader(long long frames);
+    bool startFlac(std::string& error);
+    bool startOgg(std::string& error);
+    bool writeFlacChunk(const uint8_t* data, int frames);
+    bool writeOggChunk(const float* data, int frames);
+    void finishFlac();
+    void finishOgg();
 
     static constexpr size_t kRingFrames = 1u << 18;
     static constexpr size_t kRingMask = kRingFrames - 1;
@@ -60,7 +72,9 @@ private:
     std::thread writer_;
     FILE* file_ = nullptr;
     int sampleRate_ = 48000;
-    WavFormat format_ = WavFormat::Pcm16;
+    RecordingFormat format_ = RecordingFormat::WavPcm16;
+    void* flacEncoder_ = nullptr;
+    std::unique_ptr<OggVorbisEncoder> oggEncoder_;
     long long writtenFrames_ = 0;
     std::string path_;
     std::string lastError_;

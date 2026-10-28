@@ -1025,6 +1025,23 @@ void AudioEngine::controlChange(int channel, int controller, int value) {
     events_.push(event);
 }
 
+void AudioEngine::channelPressure(int channel, int value) {
+    Event event;
+    event.type = EventType::ChannelPressure;
+    event.channel = static_cast<uint8_t>(clampi(channel, 0, 15));
+    event.data1 = static_cast<uint8_t>(clampi(value, 0, 127));
+    events_.push(event);
+}
+
+void AudioEngine::polyPressure(int note, int value, int channel) {
+    Event event;
+    event.type = EventType::PolyPressure;
+    event.channel = static_cast<uint8_t>(clampi(channel, 0, 15));
+    event.data1 = static_cast<uint8_t>(clampi(note, 0, 127));
+    event.data2 = static_cast<uint8_t>(clampi(value, 0, 127));
+    events_.push(event);
+}
+
 void AudioEngine::pitchBend(int channel, int value) {
     Event event;
     event.type = EventType::PitchBend;
@@ -1045,7 +1062,7 @@ void AudioEngine::allSoundOff() {
     events_.push(event);
 }
 
-std::string AudioEngine::startRecording(const std::string& path, WavFormat format) {
+std::string AudioEngine::startRecording(const std::string& path, RecordingFormat format) {
     if (!running_.load(std::memory_order_acquire)) {
         return "{\"ok\":false,\"error\":\"audio engine is not running\"}";
     }
@@ -1258,6 +1275,9 @@ void AudioEngine::handleEvent(const Event& event, Performance* performance, doub
         case EventType::ControlChange: {
             const int cc = event.data1;
             const int value = event.data2;
+            if (cc >= 0 && cc < 128) {
+                channel.cc[static_cast<size_t>(cc)] = static_cast<float>(value) / 127.0f;
+            }
             if (cc == 1) {
                 channel.modWheel = static_cast<float>(value) / 127.0f;
             } else if (cc == 7) {
@@ -1311,6 +1331,12 @@ void AudioEngine::handleEvent(const Event& event, Performance* performance, doub
             }
             break;
         }
+        case EventType::ChannelPressure:
+            channel.channelPressure = static_cast<float>(event.data1) / 127.0f;
+            break;
+        case EventType::PolyPressure:
+            channel.polyPressure = static_cast<float>(event.data2) / 127.0f;
+            break;
         case EventType::PitchBend:
             channel.bendRaw = event.value;
             break;
@@ -1519,9 +1545,19 @@ void AudioEngine::triggerNoteOn(Performance&, int note, int velocity, int channe
             exhausted = true;
             return;
         }
+        const ChannelState& channelState = channels_[static_cast<size_t>(clampi(channel, 0, 15))];
+        Sf2ModSourceState modState;
+        modState.note = note;
+        modState.velocity = velocity;
+        modState.cc = channelState.cc.data();
+        modState.channelPressure = channelState.channelPressure;
+        modState.polyPressure = channelState.polyPressure;
+        modState.pitchWheel =
+            clampf((static_cast<float>(channelState.bendRaw) - 8192.0f) / 8192.0f, -1.0f, 1.0f);
+        modState.pitchWheelRange = channelState.bendRange;
         voice->start(&region.definition, region.sample.get(), &instrument, slot, note, velocity,
                      channel, static_cast<double>(sampleRate_.load()), true, ++voiceOrder_,
-                     slotGain, slotTranspose);
+                     slotGain, slotTranspose, modState);
         startedGain += region.definition.gainLinear;
         startedEnergy += region.definition.gainLinear * region.definition.gainLinear;
         if (started < static_cast<int>(startedVoices.size())) {
@@ -1590,9 +1626,20 @@ void AudioEngine::triggerReleaseRegions(const Instrument& instrument, int slot, 
             exhausted = true;
             return;
         }
+        const ChannelState& channelState =
+            channels_[static_cast<size_t>(clampi(channel, 0, 15))];
+        Sf2ModSourceState modState;
+        modState.note = note;
+        modState.velocity = velocity;
+        modState.cc = channelState.cc.data();
+        modState.channelPressure = channelState.channelPressure;
+        modState.polyPressure = channelState.polyPressure;
+        modState.pitchWheel =
+            clampf((static_cast<float>(channelState.bendRaw) - 8192.0f) / 8192.0f, -1.0f, 1.0f);
+        modState.pitchWheelRange = channelState.bendRange;
         voice->start(&region.definition, region.sample.get(), &instrument, slot, note, velocity,
                      channel, static_cast<double>(sampleRate_.load()), false, ++voiceOrder_,
-                     slotGain, slotTranspose);
+                     slotGain, slotTranspose, modState);
         if (region.definition.rtDecayDbPerSecond > 0.0f && holdSeconds > 0.0) {
             // rt_decay attenuates release samples according to how long the
             // key was held, which is how real piano/damper noise behaves.

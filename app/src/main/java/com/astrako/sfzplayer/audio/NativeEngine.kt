@@ -125,6 +125,14 @@ class NativeEngine {
         if (handle != 0L) nativePitchBend(handle, channel, value)
     }
 
+    fun channelPressure(channel: Int, value: Int) {
+        if (handle != 0L) nativeChannelPressure(handle, channel, value)
+    }
+
+    fun polyPressure(note: Int, value: Int, channel: Int) {
+        if (handle != 0L) nativePolyPressure(handle, note, value, channel)
+    }
+
     fun allNotesOff() {
         if (handle != 0L) nativeAllNotesOff(handle)
     }
@@ -353,6 +361,8 @@ class NativeEngine {
     private external fun nativeNoteOff(handle: Long, note: Int, channel: Int)
     private external fun nativeControlChange(handle: Long, channel: Int, controller: Int, value: Int)
     private external fun nativePitchBend(handle: Long, channel: Int, value: Int)
+    private external fun nativeChannelPressure(handle: Long, channel: Int, value: Int)
+    private external fun nativePolyPressure(handle: Long, note: Int, value: Int, channel: Int)
     private external fun nativeAllNotesOff(handle: Long)
     private external fun nativeAllSoundOff(handle: Long)
     private external fun nativeSetMasterGain(handle: Long, db: Float)

@@ -690,11 +690,13 @@ private fun RecorderCard(
             val formatLabels = listOf(
                 stringResource(R.string.recorder_format_16),
                 stringResource(R.string.recorder_format_24),
-                stringResource(R.string.recorder_format_float)
+                stringResource(R.string.recorder_format_float),
+                stringResource(R.string.recorder_format_flac),
+                stringResource(R.string.recorder_format_ogg)
             )
             PillSelector(
                 options = formatLabels,
-                selectedIndex = recordingFormat.coerceIn(0, 2),
+                selectedIndex = recordingFormat.coerceIn(0, 4),
                 onSelected = onFormat,
                 accent = MaterialTheme.colorScheme.tertiary
             )

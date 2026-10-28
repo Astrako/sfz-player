@@ -4,6 +4,7 @@
 #include "envelope.h"
 #include "filter.h"
 #include "sample.h"
+#include "sf2_modulation.h"
 #include "sfz.h"
 
 #include <cstdint>
@@ -20,7 +21,8 @@ public:
 
     void start(const Region* region, const Sample* sample, const Instrument* instrument,
                int slot, int note, int velocity, int channel, double outputSampleRate,
-               bool held, uint64_t order, float slotGain, int slotTranspose);
+               bool held, uint64_t order, float slotGain, int slotTranspose,
+               const Sf2ModSourceState& modState = Sf2ModSourceState{});
     void release(bool fast);
     void keyReleased(bool sustainPedal);
     void choke();
@@ -59,6 +61,7 @@ private:
                                   float& outR) const;
     void updatePitch(double outputSampleRate, float pitchBendSemitones, float modWheel);
     void updateFilter(double outputSampleRate);
+    void applySf2Modulators(const Sf2ModSourceState& state);
 
     const Region* region_ = nullptr;
     const Sample* sample_ = nullptr;
@@ -123,6 +126,13 @@ private:
     float ampLfoMinGain_ = 1.0f;
     float ampLfoMaxGain_ = 1.0f;
     float ampLfoCenterGain_ = 1.0f;
+    float ampLfoDepthDb_ = 0.0f;
+    float filterLfoDepthCents_ = 0.0f;
+    float pitchLfoDepthCents_ = 0.0f;
+    float sf2FilterCents_ = 0.0f;
+    float sf2PitchCents_ = 0.0f;
+    float sf2Gain_ = 1.0f;
+    float sf2Pan_ = 0.0f;
     AdsrEnvelope ampEnvelope_;
     AdsrEnvelope filterEnvelope_;
     StateVariableFilter filterLeft_;

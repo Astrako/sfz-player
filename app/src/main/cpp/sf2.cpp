@@ -127,10 +127,12 @@ struct SampleHeader {
 
 struct Bag {
     int genIndex = 0;
+    int modIndex = 0;
 };
 
 struct RawZone {
     std::unordered_map<int, int> generators;
+    std::vector<RegionModulator> modulators;
     bool hasKeyRange = false;
     int keyLow = 0;
     int keyHigh = 127;
@@ -167,8 +169,32 @@ struct RangeValues {
     }
 };
 
-RawZone parseZone(const uint8_t* generators, int generatorCount, int begin, int end) {
+std::vector<RegionModulator> parseModulators(const uint8_t* modulators, int modulatorCount,
+                                             int begin, int end) {
+    std::vector<RegionModulator> result;
+    if (modulators == nullptr || modulatorCount <= 0) return result;
+    begin = clampi(begin, 0, modulatorCount);
+    end = clampi(end, begin, modulatorCount);
+    for (int i = begin; i < end; ++i) {
+        const uint8_t* record = modulators + static_cast<size_t>(i) * 10;
+        RegionModulator modulator;
+        modulator.source = readU16LE(record);
+        modulator.destination = readU16LE(record + 2);
+        modulator.amount = readS16LE(record + 4);
+        modulator.amountSource = readU16LE(record + 6);
+        modulator.transform = readU16LE(record + 8);
+        if (modulator.source != 0 || modulator.destination != 0 ||
+            modulator.amount != 0 || modulator.amountSource != 0) {
+            result.push_back(modulator);
+        }
+    }
+    return result;
+}
+
+RawZone parseZone(const uint8_t* generators, int generatorCount, int begin, int end,
+                  const uint8_t* modulators, int modulatorCount, int modBegin, int modEnd) {
     RawZone zone;
+    zone.modulators = parseModulators(modulators, modulatorCount, modBegin, modEnd);
     begin = clampi(begin, 0, generatorCount);
     end = clampi(end, begin, generatorCount);
     for (int i = begin; i < end; ++i) {
@@ -207,11 +233,6 @@ bool isLeftSample(int type) {
 bool isRightSample(int type) {
     return (type & 0x0F) == 2 || (type & 0x0F) == 0x0A;
 }
-bool isMonoSample(int type) {
-    const int value = type & 0x0F;
-    return value == 0 || value == 1 || value == 8 || value == 9;
-}
-
 float timecentsToSeconds(int value) {
     if (value <= -12000) return 0.0f;
     const double seconds = std::pow(2.0, static_cast<double>(value) / 1200.0);
@@ -266,12 +287,16 @@ struct FontData {
     uint32_t pbagSize = 0;
     const uint8_t* pgen = nullptr;
     uint32_t pgenSize = 0;
+    const uint8_t* pmod = nullptr;
+    uint32_t pmodSize = 0;
     const uint8_t* inst = nullptr;
     uint32_t instSize = 0;
     const uint8_t* ibag = nullptr;
     uint32_t ibagSize = 0;
     const uint8_t* igen = nullptr;
     uint32_t igenSize = 0;
+    const uint8_t* imod = nullptr;
+    uint32_t imodSize = 0;
     const uint8_t* shdr = nullptr;
     uint32_t shdrSize = 0;
 };
@@ -396,6 +421,16 @@ private:
             !requireChunk(pdta, "shdr", font_.shdr, font_.shdrSize)) {
             return false;
         }
+        Chunk pmod;
+        if (findChunk(pdta.data, pdta.size, "pmod", pmod)) {
+            font_.pmod = pmod.data;
+            font_.pmodSize = pmod.size;
+        }
+        Chunk imod;
+        if (findChunk(pdta.data, pdta.size, "imod", imod)) {
+            font_.imod = imod.data;
+            font_.imodSize = imod.size;
+        }
         if (font_.phdrSize < 38 * 2 || font_.shdrSize < 46 * 2 || font_.pbagSize < 8 ||
             font_.ibagSize < 8) {
             result_.error = "SoundFont preset/sample tables are incomplete";
@@ -449,15 +484,21 @@ private:
         }
         presetBag_.resize(static_cast<size_t>(presetBagCount_));
         presetBag_[0].genIndex = font_.pbagSize >= 4 ? readU16LE(font_.pbag) : 0;
+        presetBag_[0].modIndex = font_.pbagSize >= 4 ? readU16LE(font_.pbag + 2) : 0;
         for (int i = 1; i < presetBagCount_; ++i) {
             presetBag_[static_cast<size_t>(i)].genIndex =
                 readU16LE(font_.pbag + static_cast<size_t>(i) * 4);
+            presetBag_[static_cast<size_t>(i)].modIndex =
+                readU16LE(font_.pbag + static_cast<size_t>(i) * 4 + 2);
         }
         instrumentBag_.resize(static_cast<size_t>(instrumentBagCount_));
         instrumentBag_[0].genIndex = 0;
+        instrumentBag_[0].modIndex = 0;
         for (int i = 1; i < instrumentBagCount_; ++i) {
             instrumentBag_[static_cast<size_t>(i)].genIndex =
                 readU16LE(font_.ibag + static_cast<size_t>(i) * 4);
+            instrumentBag_[static_cast<size_t>(i)].modIndex =
+                readU16LE(font_.ibag + static_cast<size_t>(i) * 4 + 2);
         }
         result_.presets.reserve(static_cast<size_t>(presetHeaderCount_));
         for (const auto& header : presetHeader_) {
@@ -493,7 +534,13 @@ private:
             const int genEnd = bag + 1 < presetBagCount_
                                    ? presetBag_[static_cast<size_t>(bag) + 1].genIndex
                                    : presetGenCount_;
-            zones.push_back(parseZone(font_.pgen, presetGenCount_, genStart, genEnd));
+            const int modStart = presetBag_[static_cast<size_t>(bag)].modIndex;
+            const int modEnd = bag + 1 < presetBagCount_
+                                   ? presetBag_[static_cast<size_t>(bag) + 1].modIndex
+                                   : static_cast<int>(font_.pmodSize / 10);
+            zones.push_back(parseZone(font_.pgen, presetGenCount_, genStart, genEnd,
+                                      font_.pmod, static_cast<int>(font_.pmodSize / 10),
+                                      modStart, modEnd));
         }
         return zones;
     }
@@ -514,7 +561,13 @@ private:
             const int genEnd = bag + 1 < instrumentBagCount_
                                    ? instrumentBag_[static_cast<size_t>(bag) + 1].genIndex
                                    : instrumentGenCount_;
-            zones.push_back(parseZone(font_.igen, instrumentGenCount_, genStart, genEnd));
+            const int modStart = instrumentBag_[static_cast<size_t>(bag)].modIndex;
+            const int modEnd = bag + 1 < instrumentBagCount_
+                                   ? instrumentBag_[static_cast<size_t>(bag) + 1].modIndex
+                                   : static_cast<int>(font_.imodSize / 10);
+            zones.push_back(parseZone(font_.igen, instrumentGenCount_, genStart, genEnd,
+                                      font_.imod, static_cast<int>(font_.imodSize / 10),
+                                      modStart, modEnd));
         }
         return zones;
     }
@@ -633,13 +686,20 @@ private:
                 }
                 // The sample id must remain the unmodified instrument value.
                 merged[53] = instrumentZone.sampleId;
-                addRegion(merged, ranges, instrumentZone.sampleId);
+                std::vector<RegionModulator> modulators = presetGlobal.modulators;
+                modulators.insert(modulators.end(), presetZone.modulators.begin(),
+                                  presetZone.modulators.end());
+                modulators.insert(modulators.end(), instrumentGlobal.modulators.begin(),
+                                  instrumentGlobal.modulators.end());
+                modulators.insert(modulators.end(), instrumentZone.modulators.begin(),
+                                  instrumentZone.modulators.end());
+                addRegion(merged, ranges, instrumentZone.sampleId, modulators);
             }
         }
     }
 
     void addRegion(const std::unordered_map<int, int>& gens, const RangeValues& ranges,
-                   int sampleId) {
+                   int sampleId, const std::vector<RegionModulator>& modulators) {
         const SampleHeader& header = sampleHeader_[static_cast<size_t>(sampleId)];
         if (header.start >= header.end || header.sampleRate == 0) return;
         const auto value = [&](int op, int fallback) {
@@ -698,8 +758,8 @@ private:
         SampleSliceKey key{primaryId, secondaryId, rawStart, rawEnd, secondaryFrames};
         const auto cached = decoded_.find(key);
         if (cached != decoded_.end()) {
-            appendRegion(gens, ranges, sampleHeader_[static_cast<size_t>(primaryId)], rawStart, frames,
-                         cached->second, secondaryId >= 0);
+            appendRegion(gens, ranges, sampleHeader_[static_cast<size_t>(primaryId)], rawStart,
+                         frames, cached->second, secondaryId >= 0, modulators);
             return;
         }
 
@@ -736,12 +796,13 @@ private:
         result_.samples.push_back(std::move(sample));
         decoded_.emplace(key, slot);
         appendRegion(gens, ranges, sampleHeader_[static_cast<size_t>(primaryId)], rawStart, frames,
-                     slot, secondaryId >= 0);
+                     slot, secondaryId >= 0, modulators);
     }
 
     void appendRegion(const std::unordered_map<int, int>& gens, const RangeValues& ranges,
                       const SampleHeader& header, int64_t rawStart, int64_t frames,
-                      int sampleSlot, bool stereo) {
+                      int sampleSlot, bool stereo,
+                      const std::vector<RegionModulator>& modulators) {
         const auto value = [&](int op, int fallback) {
             const auto it = gens.find(op);
             return it == gens.end() ? fallback : it->second;
@@ -772,6 +833,7 @@ private:
                          ? 0.0f
                          : clampf(static_cast<float>(value(17, 0)) / 10.0f, -100.0f, 100.0f);
         region.ampVelocityTrack = 100.0f;
+        region.sf2Modulators = modulators;
         region.ampEnvelope.delay = timecentsToSeconds(value(33, -12000));
         region.ampEnvelope.attack = timecentsToSeconds(value(34, -12000));
         region.ampEnvelope.hold = timecentsToSeconds(value(35, -12000));
@@ -793,7 +855,10 @@ private:
         region.resonanceDb = clampf(static_cast<float>(value(9, 0)) / 10.0f, 0.0f, 40.0f);
         region.filterKeytrackCents = 0.0f;
         region.filterKeyCenter = 60.0f;
-        region.filterVelocityTrack = 0.0f;
+        // SF2 default modulator: note-on velocity to initialFilterFc (-2400
+        // cents at zero velocity). The voice applies this as a positive
+        // velocity track in 48-cent units.
+        region.filterVelocityTrack = 50.0f;
         region.filterEnvDepthCents = clampf(static_cast<float>(filterEnvDepth), -9600.0f, 9600.0f);
         region.filterEnvelope.delay = timecentsToSeconds(value(25, -12000));
         region.filterEnvelope.attack = timecentsToSeconds(value(26, -12000));

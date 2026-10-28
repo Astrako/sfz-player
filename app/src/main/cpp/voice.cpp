@@ -42,7 +42,8 @@ void Voice::initializeLfo() {
 
 void Voice::start(const Region* region, const Sample* sample, const Instrument* instrument,
                   int slot, int note, int velocity, int channel, double outputSampleRate,
-                  bool held, uint64_t order, float slotGain, int slotTranspose) {
+                  bool held, uint64_t order, float slotGain, int slotTranspose,
+                  const Sf2ModSourceState& modState) {
     if (region == nullptr || sample == nullptr || sample->frames() <= 0) return;
     region_ = region;
     sample_ = sample;
@@ -75,6 +76,13 @@ void Voice::start(const Region* region, const Sample* sample, const Instrument* 
     lastPitchBend_ = 0.0f;
     lastModWheel_ = -1.0f;
     width_ = clampf(region->width, 0.0f, 2.0f);
+    sf2FilterCents_ = 0.0f;
+    sf2PitchCents_ = 0.0f;
+    sf2Gain_ = 1.0f;
+    sf2Pan_ = 0.0f;
+    ampLfoDepthDb_ = region->ampLfoDepthDb;
+    filterLfoDepthCents_ = region->filterLfoDepthCents;
+    pitchLfoDepthCents_ = region->pitchLfoDepthCents;
 
     // Audio-thread-friendly deterministic RNG for SFZ rand/random opcodes.
     uint64_t seed = order * 0x9e3779b97f4a7c15ull;
@@ -149,7 +157,9 @@ void Voice::start(const Region* region, const Sample* sample, const Instrument* 
             : std::pow(static_cast<float>(velocity_) / 127.0f,
                        std::max(0.0f, 2.0f * region->ampVelocityTrack / 100.0f));
     gain_ = region->gainLinear * keytrackGain * randomGain * velocityGain;
-    const float panNorm = clampf(region->pan / 100.0f, -1.0f, 1.0f);
+    applySf2Modulators(modState);
+    gain_ *= sf2Gain_;
+    const float panNorm = clampf(region->pan / 100.0f + sf2Pan_, -1.0f, 1.0f);
     const float angle = (panNorm + 1.0f) * 0.25f * kPi;
     leftGain_ = std::cos(angle);
     rightGain_ = std::sin(angle);
@@ -170,13 +180,55 @@ void Voice::start(const Region* region, const Sample* sample, const Instrument* 
     pitchLfoIncrement_ = static_cast<float>(
         (2.0 * kPi * region->pitchLfoFrequency) / outputSampleRate);
     pitchLfoSemitones_ = 0.0f;
-    const float ampLfoDepth = std::fabs(region->ampLfoDepthDb);
+    const float ampLfoDepth = std::fabs(ampLfoDepthDb_);
     ampLfoMinGain_ = dbToGain(-ampLfoDepth);
     ampLfoMaxGain_ = dbToGain(ampLfoDepth);
     ampLfoCenterGain_ = std::max(0.0001f, (ampLfoMinGain_ + ampLfoMaxGain_) * 0.5f);
     vibratoIncrement_ = (2.0 * kPi * 5.4) / outputSampleRate;
     updatePitch(outputSampleRate, 0.0f, 0.0f);
     updateFilter(outputSampleRate);
+}
+
+void Voice::applySf2Modulators(const Sf2ModSourceState& state) {
+    if (region_ == nullptr || region_->sf2Modulators.empty()) return;
+    for (const RegionModulator& modulator : region_->sf2Modulators) {
+        const float value = sf2ModulatorValue(modulator, state);
+        if (!std::isfinite(value) || value == 0.0f) continue;
+        switch (modulator.destination) {
+            case 8: // initialFilterFc (cents)
+                sf2FilterCents_ += value;
+                break;
+            case 13: // modLfoToVolume (0.1 dB)
+                ampLfoDepthDb_ += value / 10.0f;
+                break;
+            case 17: // pan (0.1%)
+                sf2Pan_ += value / 1000.0f;
+                break;
+            case 48: // initialAttenuation (centibels)
+                sf2Gain_ *= dbToGain(-value / 10.0f);
+                break;
+            case 5:  // modLfoToPitch (cents)
+            case 6:  // vibLfoToPitch (cents)
+                pitchLfoDepthCents_ += value;
+                break;
+            case 10: // modLfoToFilterFc (cents)
+                filterLfoDepthCents_ += value;
+                break;
+            case 51: // coarseTune (modulator amount in cents)
+            case 52: // fineTune (cents)
+                sf2PitchCents_ += value;
+                break;
+            default:
+                break;
+        }
+    }
+    sf2Gain_ = clampf(sf2Gain_, 0.0f, 8.0f);
+    sf2Pan_ = clampf(sf2Pan_, -1.0f, 1.0f);
+    sf2FilterCents_ = clampf(sf2FilterCents_, -9600.0f, 9600.0f);
+    sf2PitchCents_ = clampf(sf2PitchCents_, -9600.0f, 9600.0f);
+    ampLfoDepthDb_ = clampf(ampLfoDepthDb_, -60.0f, 60.0f);
+    filterLfoDepthCents_ = clampf(filterLfoDepthCents_, -9600.0f, 9600.0f);
+    pitchLfoDepthCents_ = clampf(pitchLfoDepthCents_, -9600.0f, 9600.0f);
 }
 
 void Voice::updatePitch(double outputSampleRate, float pitchBendSemitones, float modWheel) {
@@ -188,7 +240,8 @@ void Voice::updatePitch(double outputSampleRate, float pitchBendSemitones, float
     const double velocitySemitones =
         region_->pitchVelTrack * (static_cast<double>(velocity_) / 127.0) / 100.0;
     const double semitones = keySemitones + velocitySemitones + region_->transposeSemitones +
-                             slotTranspose_ + (region_->tuneCents + randomPitchCents_) / 100.0 +
+                             slotTranspose_ +
+                             (region_->tuneCents + randomPitchCents_ + sf2PitchCents_) / 100.0 +
                              pitchBendSemitones + vibratoSemitones + pitchLfoSemitones_;
     const double ratio = std::pow(2.0, semitones / 12.0) *
                          (static_cast<double>(sample_->sampleRate()) / outputSampleRate);
@@ -206,12 +259,12 @@ void Voice::updateFilter(double outputSampleRate) {
     const float velocityCents = -(1.0f - velocityNorm) *
                                 std::max(0.0f, region_->filterVelocityTrack) * 48.0f;
     const float envCents = region_->filterEnvDepthCents * filterEnvelope_.level();
-    const float lfoCents = region_->filterLfoDepthCents * lfoSin(filterLfoPhase_);
+    const float lfoCents = filterLfoDepthCents_ * lfoSin(filterLfoPhase_);
     const float channelCents = channelFilterCents_;
     float cutoff = currentCutoff_ *
                    std::pow(2.0f,
                             (keyCents + velocityCents + envCents + lfoCents +
-                             randomFilterCents_ + channelCents) /
+                             randomFilterCents_ + channelCents + sf2FilterCents_) /
                                 1200.0f);
     if (!std::isfinite(cutoff)) cutoff = region_->cutoffHz;
     cutoff = clampf(cutoff, 20.0f, static_cast<float>(outputSampleRate) * 0.47f);
@@ -299,12 +352,12 @@ void Voice::renderAdd(float* interleavedStereo, int frames, float pitchBendSemit
 
     const float clampedMod = clampf(modWheel, 0.0f, 1.0f);
     const bool pitchLfoActive =
-        region_->pitchLfoFrequency > 0.0f && std::fabs(region_->pitchLfoDepthCents) > 0.0f;
+        region_->pitchLfoFrequency > 0.0f && std::fabs(pitchLfoDepthCents_) > 0.0f;
     if (pitchLfoActive) {
         pitchLfoPhase_ += pitchLfoIncrement_ * static_cast<float>(frames);
         while (pitchLfoPhase_ >= kTwoPiF) pitchLfoPhase_ -= kTwoPiF;
         pitchLfoSemitones_ =
-            region_->pitchLfoDepthCents * lfoSin(pitchLfoPhase_) / 100.0f;
+            pitchLfoDepthCents_ * lfoSin(pitchLfoPhase_) / 100.0f;
     }
     if (pitchLfoActive || pitchBendSemitones != lastPitchBend_ ||
         clampedMod != lastModWheel_ || clampedMod > 0.0f) {
@@ -314,7 +367,7 @@ void Voice::renderAdd(float* interleavedStereo, int frames, float pitchBendSemit
     }
 
     const bool stereo = sample_->channels() > 1;
-    const float panNorm = clampf(region_->pan / 100.0f, -1.0f, 1.0f);
+    const float panNorm = clampf(region_->pan / 100.0f + sf2Pan_, -1.0f, 1.0f);
     const float channelPanNorm = clampf(channelPan, -1.0f, 1.0f);
     const float channelPanL = channelPanNorm <= 0.0f ? 1.0f : 1.0f - channelPanNorm;
     const float channelPanR = channelPanNorm >= 0.0f ? 1.0f : 1.0f + channelPanNorm;
@@ -327,10 +380,10 @@ void Voice::renderAdd(float* interleavedStereo, int frames, float pitchBendSemit
     const float voiceGain = gain_ * channelGain * layerGain_ * slotGain_;
     const bool applyWidth = stereo && std::fabs(width_ - 1.0f) > 0.0001f;
     const bool ampLfoActive =
-        region_->ampLfoFrequency > 0.0f && std::fabs(region_->ampLfoDepthDb) > 0.0f;
+        region_->ampLfoFrequency > 0.0f && std::fabs(ampLfoDepthDb_) > 0.0f;
     const bool filterLfoActive =
         filterEnabled_ && region_->filterLfoFrequency > 0.0f &&
-        std::fabs(region_->filterLfoDepthCents) > 0.0f;
+        std::fabs(filterLfoDepthCents_) > 0.0f;
     const bool crossfadeLoop = loopCrossfadeFrames_ > 0 && looping_;
 
     for (int i = 0; i < frames; ++i) {

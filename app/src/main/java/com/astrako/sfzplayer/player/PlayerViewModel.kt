@@ -101,17 +101,6 @@ data class ImportUiState(
     val currentName: String? = null
 )
 
-data class MetronomeUiState(
-    val enabled: Boolean = false,
-    val bpm: Int = 120,
-    val beatsPerBar: Int = 4,
-    val subdivision: Int = 1,
-    val volume: Float = 0.8f,
-    val sound: MetronomeSound = MetronomeSound.Click,
-    val accent: Boolean = true,
-    val startedAtMs: Long = 0L
-)
-
 data class RecorderUiState(
     val active: Boolean = false,
     val audioEnabled: Boolean = true,
@@ -205,17 +194,9 @@ class PlayerViewModel(application: Application) :
     private val _recordings = MutableStateFlow<List<RecordingFile>>(emptyList())
     val recordings: StateFlow<List<RecordingFile>> = _recordings.asStateFlow()
 
-    private val _metronome = MutableStateFlow(
-        MetronomeUiState(
-            bpm = settings.value.metronomeBpm,
-            beatsPerBar = settings.value.metronomeBeatsPerBar,
-            subdivision = settings.value.metronomeSubdivision,
-            volume = settings.value.metronomeVolume,
-            sound = settings.value.metronomeSound,
-            accent = settings.value.metronomeAccent
-        )
-    )
-    val metronome: StateFlow<MetronomeUiState> = _metronome.asStateFlow()
+    private val metronomeController =
+        MetronomeController(viewModelScope, container.settings, engine)
+    val metronome: StateFlow<MetronomeUiState> = metronomeController.state
 
     private val _recorder = MutableStateFlow(
         RecorderUiState(
@@ -279,7 +260,6 @@ class PlayerViewModel(application: Application) :
     private var importJob: Job? = null
     private var effectsSaveJob: Job? = null
     private var profileSaveJob: Job? = null
-    private var metronomeSaveJob: Job? = null
     private var recorderTimerJob: Job? = null
     private var countInJob: Job? = null
     private val countInMetronomeGuard = CountInMetronomeGuard()
@@ -413,7 +393,7 @@ class PlayerViewModel(application: Application) :
                 applyMpePitchBendRanges()
                 engine.setRecordMetronome(current.recordMetronome)
                 applyPerformanceSettings()
-                applyMetronome(_metronome.value)
+                metronomeController.apply()
                 if (current.audioFocus) audioFocus.request()
             } else if (status.error != null) {
                 messageChannel.trySend(context.getString(R.string.perform_no_audio))
@@ -991,70 +971,19 @@ class PlayerViewModel(application: Application) :
 
     // ------------------------------------------------------------ metronome
 
-    private fun applyMetronome(state: MetronomeUiState) {
-        engine.setMetronomeParam("metronomeEnabled", if (state.enabled) 1f else 0f)
-        engine.setMetronomeParam("metronomeBpm", state.bpm.toFloat())
-        engine.setMetronomeParam("metronomeBeatsPerBar", state.beatsPerBar.toFloat())
-        engine.setMetronomeParam("metronomeSubdivision", state.subdivision.toFloat())
-        engine.setMetronomeParam("metronomeVolume", state.volume)
-        engine.setMetronomeParam("metronomeSound", state.sound.nativeIndex.toFloat())
-        engine.setMetronomeParam("metronomeAccent", if (state.accent) 1f else 0f)
-    }
+    fun setMetronomeEnabled(enabled: Boolean) = metronomeController.setEnabled(enabled)
 
-    private fun updateMetronome(transform: (MetronomeUiState) -> MetronomeUiState) {
-        val previous = _metronome.value
-        val updated = transform(previous)
-        if (updated == previous) return
-        _metronome.value = updated
-        applyMetronome(updated)
-        metronomeSaveJob?.cancel()
-        metronomeSaveJob = viewModelScope.launch {
-            delay(300)
-            container.settings.update {
-                it.copy(
-                    metronomeBpm = updated.bpm,
-                    metronomeBeatsPerBar = updated.beatsPerBar,
-                    metronomeSubdivision = updated.subdivision,
-                    metronomeVolume = updated.volume,
-                    metronomeSound = updated.sound,
-                    metronomeAccent = updated.accent
-                )
-            }
-        }
-    }
+    fun setMetronomeBpm(bpm: Int) = metronomeController.setBpm(bpm)
 
-    fun setMetronomeEnabled(enabled: Boolean) {
-        updateMetronome {
-            it.copy(
-                enabled = enabled,
-                startedAtMs = if (enabled) SystemClock.elapsedRealtime() else 0L
-            )
-        }
-    }
+    fun setMetronomeBeatsPerBar(beats: Int) = metronomeController.setBeatsPerBar(beats)
 
-    fun setMetronomeBpm(bpm: Int) {
-        updateMetronome { it.copy(bpm = bpm.coerceIn(30, 300)) }
-    }
+    fun setMetronomeSubdivision(subdivision: Int) = metronomeController.setSubdivision(subdivision)
 
-    fun setMetronomeBeatsPerBar(beats: Int) {
-        updateMetronome { it.copy(beatsPerBar = beats.coerceIn(1, 16)) }
-    }
+    fun setMetronomeVolume(volume: Float) = metronomeController.setVolume(volume)
 
-    fun setMetronomeSubdivision(subdivision: Int) {
-        updateMetronome { it.copy(subdivision = subdivision.coerceIn(1, 4)) }
-    }
+    fun setMetronomeSound(sound: MetronomeSound) = metronomeController.setSound(sound)
 
-    fun setMetronomeVolume(volume: Float) {
-        updateMetronome { it.copy(volume = volume.coerceIn(0f, 1f)) }
-    }
-
-    fun setMetronomeSound(sound: MetronomeSound) {
-        updateMetronome { it.copy(sound = sound) }
-    }
-
-    fun setMetronomeAccent(enabled: Boolean) {
-        updateMetronome { it.copy(accent = enabled) }
-    }
+    fun setMetronomeAccent(enabled: Boolean) = metronomeController.setAccent(enabled)
 
     // ------------------------------------------------------------- recorder
 
@@ -1114,11 +1043,12 @@ class PlayerViewModel(application: Application) :
         }
         val countInBars = settings.value.recordCountInBars
         if (countInBars > 0) {
-            if (countInMetronomeGuard.begin(_metronome.value.enabled)) {
+            val metronome = metronomeController.state.value
+            if (countInMetronomeGuard.begin(metronome.enabled)) {
                 setMetronomeEnabled(true)
             }
-            val beatMs = 60000L / _metronome.value.bpm.coerceAtLeast(30)
-            val totalMs = beatMs * _metronome.value.beatsPerBar.coerceAtLeast(1) * countInBars
+            val beatMs = 60000L / metronome.bpm.coerceAtLeast(30)
+            val totalMs = beatMs * metronome.beatsPerBar.coerceAtLeast(1) * countInBars
             countInJob?.cancel()
             countInJob = viewModelScope.launch {
                 val start = SystemClock.elapsedRealtime()
@@ -1162,16 +1092,19 @@ class PlayerViewModel(application: Application) :
             if (!engineReady) {
                 messageChannel.trySend(context.getString(R.string.recorder_audio_unavailable))
             } else {
-                val temp = recordingStore.newTempFile("wav")
+                val format = settings.value.recordingFormat
+                val extension = when (format) {
+                    3 -> "flac"
+                    4 -> "ogg"
+                    else -> "wav"
+                }
+                val temp = recordingStore.newTempFile(extension)
                 engine.setRecordMetronome(settings.value.recordMetronome)
-                val result = engine.startRecording(
-                    temp.absolutePath,
-                    settings.value.recordingFormat
-                )
+                val result = engine.startRecording(temp.absolutePath, format)
                 if (result.ok) {
                     audioStarted = true
                     pendingAudioTemp = temp
-                    audioPath = "$baseName.wav"
+                    audioPath = "$baseName.$extension"
                 } else {
                     temp.delete()
                     messageChannel.trySend(
@@ -1186,7 +1119,7 @@ class PlayerViewModel(application: Application) :
 
         if (midiWanted) {
             val temp = recordingStore.newTempFile("mid")
-            midiRecorder.start(_metronome.value.bpm)
+            midiRecorder.start(metronomeController.state.value.bpm)
             midiStarted = true
             pendingMidiTemp = temp
             midiPath = "$baseName.mid"
@@ -1714,11 +1647,13 @@ class PlayerViewModel(application: Application) :
             }
             is MidiEvent.ChannelPressure -> {
                 engine.controlChange(event.channel, 1, event.pressure)
+                engine.channelPressure(event.channel, event.pressure)
                 updateMidiControls(1, event.pressure)
                 _lastMidi.value = context.getString(R.string.midi_aftertouch, event.pressure)
             }
             is MidiEvent.PolyPressure -> {
                 engine.controlChange(event.channel, 1, event.pressure)
+                engine.polyPressure(event.note, event.pressure, event.channel)
                 updateMidiControls(1, event.pressure)
                 _lastMidi.value = context.getString(
                     R.string.midi_poly_aftertouch,
@@ -2000,7 +1935,7 @@ class PlayerViewModel(application: Application) :
 
     fun setRecordingFormat(format: Int) {
         if (_recorder.value.active) return
-        container.settings.update { it.copy(recordingFormat = format.coerceIn(0, 2)) }
+        container.settings.update { it.copy(recordingFormat = format.coerceIn(0, 4)) }
     }
 
     fun setRecordMetronome(enabled: Boolean) {
@@ -2154,15 +2089,7 @@ class PlayerViewModel(application: Application) :
         container.settings.reset()
         if (currentId != null) container.settings.setLastInstrument(currentId)
         val defaults = container.settings.settings.value
-        _metronome.value = MetronomeUiState(
-            bpm = defaults.metronomeBpm,
-            beatsPerBar = defaults.metronomeBeatsPerBar,
-            subdivision = defaults.metronomeSubdivision,
-            volume = defaults.metronomeVolume,
-            sound = defaults.metronomeSound,
-            accent = defaults.metronomeAccent
-        )
-        applyMetronome(_metronome.value)
+        metronomeController.reset(defaults)
         _recorder.update {
             it.copy(
                 audioEnabled = defaults.recordAudio,

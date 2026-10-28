@@ -97,6 +97,8 @@ public:
     void noteOn(int note, int velocity, int channel);
     void noteOff(int note, int channel);
     void controlChange(int channel, int controller, int value);
+    void channelPressure(int channel, int value);
+    void polyPressure(int note, int value, int channel);
     void pitchBend(int channel, int value);
     void allNotesOff();
     void allSoundOff();
@@ -125,7 +127,8 @@ public:
         metronome_.setParam(name, value);
     }
 
-    std::string startRecording(const std::string& path, WavFormat format = WavFormat::Pcm16);
+    std::string startRecording(const std::string& path,
+                               RecordingFormat format = RecordingFormat::WavPcm16);
     std::string stopRecording();
     void setRecordMetronome(bool enabled) {
         recordMetronome_.store(enabled, std::memory_order_relaxed);
@@ -154,6 +157,8 @@ private:
         NoteOn,
         NoteOff,
         ControlChange,
+        ChannelPressure,
+        PolyPressure,
         PitchBend,
         AllNotesOff,
         AllSoundOff,
@@ -200,6 +205,9 @@ private:
         float filterResonanceDb = 0.0f;
         float bendRange = 2.0f;
         float pitchBendSemitones = 0.0f;
+        std::array<float, 128> cc{};
+        float channelPressure = 0.0f;
+        float polyPressure = 0.0f;
         bool sustain = false;
         int bendRaw = 8192;
         int rpnMsb = 127;

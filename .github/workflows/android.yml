@@ -21,8 +21,11 @@ jobs:
 
       - uses: android-actions/setup-android@v3
 
-      - name: Install NDK and CMake
-        run: sdkmanager "ndk;27.2.12479018" "cmake;3.22.1"
+      - name: Install NDK, CMake and codec headers
+        run: |
+          sdkmanager "ndk;27.2.12479018" "cmake;3.22.1"
+          sudo apt-get update
+          sudo apt-get install -y libflac-dev libvorbis-dev libogg-dev pkg-config
 
       - name: Native tests
         run: |
@@ -31,6 +34,8 @@ jobs:
             app/src/main/cpp/sfz.cpp \
             app/src/main/cpp/path_utils.cpp \
             app/src/main/cpp/effects.cpp \
+            app/src/main/cpp/recorder.cpp \
+            $(pkg-config --cflags --libs flac vorbis vorbisenc ogg) \
             -lm -o /tmp/sfz-player-native-tests
           /tmp/sfz-player-native-tests
 
@@ -42,6 +47,8 @@ jobs:
             app/src/main/cpp/sfz.cpp \
             app/src/main/cpp/path_utils.cpp \
             app/src/main/cpp/effects.cpp \
+            app/src/main/cpp/recorder.cpp \
+            $(pkg-config --cflags --libs flac vorbis vorbisenc ogg) \
             -lm -o /tmp/sfz-player-native-tests-sanitized
           ASAN_OPTIONS=detect_leaks=0 /tmp/sfz-player-native-tests-sanitized
 

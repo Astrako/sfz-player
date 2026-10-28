@@ -134,6 +134,18 @@ Java_com_astrako_sfzplayer_audio_NativeEngine_nativePitchBend(JNIEnv*, jobject, 
 }
 
 JNIEXPORT void JNICALL
+Java_com_astrako_sfzplayer_audio_NativeEngine_nativeChannelPressure(
+    JNIEnv*, jobject, jlong handle, jint channel, jint value) {
+    if (auto* engine = engineFrom(handle)) engine->channelPressure(channel, value);
+}
+
+JNIEXPORT void JNICALL
+Java_com_astrako_sfzplayer_audio_NativeEngine_nativePolyPressure(
+    JNIEnv*, jobject, jlong handle, jint note, jint value, jint channel) {
+    if (auto* engine = engineFrom(handle)) engine->polyPressure(note, value, channel);
+}
+
+JNIEXPORT void JNICALL
 Java_com_astrako_sfzplayer_audio_NativeEngine_nativeAllNotesOff(JNIEnv*, jobject, jlong handle) {
     if (auto* engine = engineFrom(handle)) engine->allNotesOff();
 }
@@ -232,10 +244,12 @@ Java_com_astrako_sfzplayer_audio_NativeEngine_nativeStartRecording(JNIEnv* env, 
     if (engine == nullptr) {
         return toJString(env, R"({"ok":false,"error":"engine not available"})");
     }
-    const auto wavFormat = format == 2 ? sfz::WavFormat::Float32
-                            : format == 1 ? sfz::WavFormat::Pcm24
-                                          : sfz::WavFormat::Pcm16;
-    return toJString(env, engine->startRecording(toStdString(env, path), wavFormat));
+    const auto recordingFormat = format == 4   ? sfz::RecordingFormat::OggVorbis
+                                 : format == 3 ? sfz::RecordingFormat::Flac
+                                 : format == 2 ? sfz::RecordingFormat::WavFloat32
+                                 : format == 1 ? sfz::RecordingFormat::WavPcm24
+                                               : sfz::RecordingFormat::WavPcm16;
+    return toJString(env, engine->startRecording(toStdString(env, path), recordingFormat));
 }
 
 JNIEXPORT void JNICALL

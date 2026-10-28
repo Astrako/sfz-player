@@ -416,10 +416,12 @@
     <string name="recorder_ready">Listo</string>
     <string name="recorder_recording">Grabando</string>
     <string name="recorder_tip">Usa el selector de carpeta para elegir dónde se guardan los WAV y MIDI.</string>
-    <string name="recorder_format">Formato WAV</string>
-    <string name="recorder_format_16">16 bits</string>
-    <string name="recorder_format_24">24 bits</string>
-    <string name="recorder_format_float">32 bits float</string>
+    <string name="recorder_format">Formato de audio</string>
+    <string name="recorder_format_16">WAV 16</string>
+    <string name="recorder_format_24">WAV 24</string>
+    <string name="recorder_format_float">WAV float</string>
+    <string name="recorder_format_flac">FLAC</string>
+    <string name="recorder_format_ogg">OGG</string>
     <string name="recorder_metronome">Incluir metrónomo</string>
     <string name="recorder_metronome_desc">Mezcla el click en la grabación WAV.</string>
     <string name="recorder_count_in">Cuenta atrás</string>
