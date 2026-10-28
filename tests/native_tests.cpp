@@ -83,6 +83,20 @@ void testDynamicsProcessor() {
     assert(std::isfinite(limitedPeak));
     assert(limitedPeak < 0.51f);
 
+    sfz::EffectsProcessor lookaheadLimiter;
+    lookaheadLimiter.prepare(sampleRate);
+    lookaheadLimiter.setParam("reverbEnabled", 0.0f);
+    lookaheadLimiter.setParam("compressorEnabled", 0.0f);
+    lookaheadLimiter.setParam("limiterEnabled", 1.0f);
+    lookaheadLimiter.setParam("limiterCeilingDb", -6.0f);
+    lookaheadLimiter.setParam("limiterReleaseMs", 50.0f);
+    lookaheadLimiter.setParam("limiterLookaheadMs", 2.0f);
+    fill(1.5f);
+    processBlocks(lookaheadLimiter);
+    const float lookaheadPeak = lastQuarterPeak();
+    assert(std::isfinite(lookaheadPeak));
+    assert(lookaheadPeak < 0.51f);
+
     std::cout << "dynamics processor: ok\n";
 }
 
@@ -117,12 +131,29 @@ void testSfzOpcodes() {
     std::cout << "SFZ parser opcodes: ok\n";
 }
 
+void testSfzMalformedInput() {
+    const auto dir = std::filesystem::temp_directory_path() / "sfz-player-malformed-test";
+    std::filesystem::create_directories(dir);
+    const auto sfzPath = dir / "malformed.sfz";
+    {
+        std::ofstream out(sfzPath, std::ios::binary);
+        for (int i = 0; i < 4096; ++i) {
+            out.put(static_cast<char>((i * 37 + 11) & 0xff));
+        }
+    }
+    const sfz::SfzInstrument instrument = sfz::parseSfz(sfzPath.string(), dir.string());
+    assert(!instrument.ok || instrument.regions.empty());
+    std::filesystem::remove_all(dir);
+    std::cout << "SFZ malformed input: ok\n";
+}
+
 } // namespace
 
 int main() {
     testBufferMath();
     testDynamicsProcessor();
     testSfzOpcodes();
+    testSfzMalformedInput();
     std::cout << "native tests: all ok\n";
     return 0;
 }

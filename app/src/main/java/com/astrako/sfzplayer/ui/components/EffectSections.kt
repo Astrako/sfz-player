@@ -18,7 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Replay
-import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -39,8 +39,16 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.astrako.sfzplayer.R
@@ -173,7 +181,7 @@ fun MasterSection(
             accent = MaterialTheme.colorScheme.secondary,
             icon = {
                 Icon(
-                    imageVector = Icons.Rounded.VolumeUp,
+                    imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.secondary,
                     modifier = Modifier.size(20.dp)
@@ -338,11 +346,14 @@ private fun EqualizerFader(
 ) {
     val currentValue by rememberUpdatedState(value)
     val currentOnChange by rememberUpdatedState(onChange)
+    val haptics = LocalHapticFeedback.current
     val trackColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.16f)
     val centerColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.32f)
     val thumbColor = MaterialTheme.colorScheme.surfaceContainerLowest
     val activeColor = if (enabled) accent else MaterialTheme.colorScheme.onSurfaceVariant
     val normalized = ((value + 12f) / 24f).coerceIn(0f, 1f)
+    val eqDescription = stringResource(R.string.effects_eq) + " " +
+        formatHzShort(frequency.toFloat()) + " Hz"
 
     Column(
         modifier = modifier.alpha(if (enabled) 1f else 0.5f),
@@ -358,9 +369,24 @@ private fun EqualizerFader(
         Canvas(
             modifier = Modifier
                 .size(width = 38.dp, height = 132.dp)
+                .semantics {
+                    contentDescription = eqDescription
+                    stateDescription = formatEqGain(value)
+                    progressBarRangeInfo = ProgressBarRangeInfo(value, -12f..12f)
+                    if (enabled) {
+                        setProgress { target ->
+                            currentOnChange(target.coerceIn(-12f, 12f))
+                            true
+                        }
+                    }
+                }
                 .pointerInput(enabled) {
                     if (!enabled) return@pointerInput
-                    detectDragGestures { change, dragAmount ->
+                    detectDragGestures(
+                        onDragStart = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                    ) { change, dragAmount ->
                         change.consume()
                         val delta = (-dragAmount.y / size.height) * 24f
                         currentOnChange((currentValue + delta).coerceIn(-12f, 12f))

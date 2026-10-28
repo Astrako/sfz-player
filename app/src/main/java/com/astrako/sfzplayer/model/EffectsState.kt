@@ -58,6 +58,7 @@ object Fx {
     const val LimiterEnabled = "limiterEnabled"
     const val LimiterCeiling = "limiterCeilingDb"
     const val LimiterRelease = "limiterReleaseMs"
+    const val LimiterLookahead = "limiterLookaheadMs"
 
     const val MasterGain = "masterGainDb"
 
@@ -110,6 +111,7 @@ data class EffectsState(
     val limiterEnabled: Boolean = true,
     val limiterCeilingDb: Float = -0.3f,
     val limiterReleaseMs: Float = 120f,
+    val limiterLookaheadMs: Float = 0f,
     val masterGainDb: Float = 0f
 ) {
     val activeEffectCount: Int
@@ -177,6 +179,7 @@ data class EffectsState(
         Fx.CompressorMakeup -> compressorMakeupDb
         Fx.LimiterCeiling -> limiterCeilingDb
         Fx.LimiterRelease -> limiterReleaseMs
+        Fx.LimiterLookahead -> limiterLookaheadMs
         Fx.MasterGain -> masterGainDb
         Fx.ReverbEnabled -> if (reverbEnabled) 1f else 0f
         Fx.ChorusEnabled -> if (chorusEnabled) 1f else 0f
@@ -240,6 +243,7 @@ data class EffectsState(
         Fx.LimiterEnabled -> copy(limiterEnabled = value >= 0.5f)
         Fx.LimiterCeiling -> copy(limiterCeilingDb = value.coerceIn(-12f, 0f))
         Fx.LimiterRelease -> copy(limiterReleaseMs = value.coerceIn(10f, 1000f))
+        Fx.LimiterLookahead -> copy(limiterLookaheadMs = value.coerceIn(0f, 5f))
         Fx.MasterGain -> copy(masterGainDb = value.coerceIn(-24f, 12f))
         else -> {
             val index = eqBandIndex(key)
@@ -305,6 +309,7 @@ data class EffectsState(
         put("limiterEnabled", limiterEnabled)
         put("limiterCeilingDb", limiterCeilingDb.toDouble())
         put("limiterReleaseMs", limiterReleaseMs.toDouble())
+        put("limiterLookaheadMs", limiterLookaheadMs.toDouble())
         put("masterGainDb", masterGainDb.toDouble())
     }
 
@@ -379,6 +384,8 @@ data class EffectsState(
                     .toFloat().coerceIn(-12f, 0f),
                 limiterReleaseMs = json.optDouble("limiterReleaseMs", 120.0)
                     .toFloat().coerceIn(10f, 1000f),
+                limiterLookaheadMs = json.optDouble("limiterLookaheadMs", 0.0)
+                    .toFloat().coerceIn(0f, 5f),
                 masterGainDb = json.optDouble("masterGainDb", 0.0).toFloat()
             )
         }

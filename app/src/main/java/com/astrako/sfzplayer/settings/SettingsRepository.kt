@@ -112,6 +112,7 @@ data class AppSettings(
     val recordMetronome: Boolean = false,
     val recordingFormat: Int = 0,
     val recordCountInBars: Int = 0,
+    val recordMaxMinutes: Int = 0,
     val recordingTreeUri: String? = null,
     val keyboardHeightDp: Int = 0,
     val customTheme: CustomThemeColors = CustomThemeColors(),
@@ -167,6 +168,7 @@ class SettingsRepository(context: Context) {
         recordMetronome = prefs.getBoolean(KEY_RECORD_METRONOME, false),
         recordingFormat = prefs.getInt(KEY_RECORDING_FORMAT, 0).coerceIn(0, 2),
         recordCountInBars = prefs.getInt(KEY_RECORD_COUNT_IN, 0).coerceIn(0, 4),
+        recordMaxMinutes = prefs.getInt(KEY_RECORD_MAX_MINUTES, 0).coerceIn(0, 240),
         recordingTreeUri = prefs.getString(KEY_RECORDING_TREE_URI, null),
         keyboardHeightDp = prefs.getInt(KEY_KEYBOARD_HEIGHT, 0).coerceIn(0, 320),
         customTheme = CustomThemeColors(
@@ -217,6 +219,7 @@ class SettingsRepository(context: Context) {
             .putBoolean(KEY_RECORD_METRONOME, updated.recordMetronome)
             .putInt(KEY_RECORDING_FORMAT, updated.recordingFormat)
             .putInt(KEY_RECORD_COUNT_IN, updated.recordCountInBars)
+            .putInt(KEY_RECORD_MAX_MINUTES, updated.recordMaxMinutes)
             .putString(KEY_RECORDING_TREE_URI, updated.recordingTreeUri)
             .putInt(KEY_KEYBOARD_HEIGHT, updated.keyboardHeightDp)
             .putBoolean(KEY_CUSTOM_DARK, updated.customTheme.dark)
@@ -361,6 +364,7 @@ class SettingsRepository(context: Context) {
         private const val KEY_RECORD_METRONOME = "record_metronome"
         private const val KEY_RECORDING_FORMAT = "recording_format"
         private const val KEY_RECORD_COUNT_IN = "record_count_in"
+        private const val KEY_RECORD_MAX_MINUTES = "record_max_minutes"
         private const val KEY_RECORDING_TREE_URI = "recording_tree_uri"
         private const val KEY_PERFORMANCE_MODE = "performance_mode"
         private const val KEY_PRIMARY_TRANSPOSE = "primary_transpose"

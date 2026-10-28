@@ -25,14 +25,16 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.AvTimer
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Compress
 import androidx.compose.material.icons.rounded.FilterAlt
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
@@ -66,9 +68,10 @@ import com.astrako.sfzplayer.model.CurrentInstrument
 import com.astrako.sfzplayer.model.EffectsState
 import com.astrako.sfzplayer.model.EngineStatus
 import com.astrako.sfzplayer.model.Fx
+import com.astrako.sfzplayer.model.formatDb
 import com.astrako.sfzplayer.model.formatPercent
+import com.astrako.sfzplayer.model.formatRatio
 import com.astrako.sfzplayer.player.PlayerViewModel
-import com.astrako.sfzplayer.player.Telemetry
 import com.astrako.sfzplayer.ui.formatBytes
 import com.astrako.sfzplayer.ui.components.BrandMark
 import com.astrako.sfzplayer.ui.components.CardHeader
@@ -83,9 +86,11 @@ import com.astrako.sfzplayer.ui.components.SfzCard
 import com.astrako.sfzplayer.ui.components.StatusChip
 import com.astrako.sfzplayer.ui.components.WaveformScope
 import com.astrako.sfzplayer.ui.theme.ChorusAccent
+import com.astrako.sfzplayer.ui.theme.CompressorAccent
 import com.astrako.sfzplayer.ui.theme.DelayAccent
 import com.astrako.sfzplayer.ui.theme.DriveAccent
 import com.astrako.sfzplayer.ui.theme.FilterAccent
+import com.astrako.sfzplayer.ui.theme.LimiterAccent
 import com.astrako.sfzplayer.ui.theme.ReverbAccent
 import com.astrako.sfzplayer.ui.theme.TremoloAccent
 
@@ -104,7 +109,6 @@ fun PerformScreen(
     val loadProgress by viewModel.loadProgress.collectAsStateWithLifecycle()
     val loadError by viewModel.loadError.collectAsStateWithLifecycle()
     val status by viewModel.engineStatus.collectAsStateWithLifecycle()
-    val telemetry by viewModel.telemetry.collectAsStateWithLifecycle()
     val effects by viewModel.effects.collectAsStateWithLifecycle()
     val demoBusy by viewModel.demoBusy.collectAsStateWithLifecycle()
     val instrumentCount by viewModel.instruments.collectAsStateWithLifecycle()
@@ -200,7 +204,7 @@ fun PerformScreen(
                         InstrumentCard(
                             current = content,
                             status = status,
-                            telemetry = telemetry,
+                            viewModel = viewModel,
                             loading = loading,
                             loadProgress = loadProgress,
                             onReload = viewModel::reloadCurrent,
@@ -212,7 +216,7 @@ fun PerformScreen(
                             onChoosePreset = { showPresetDialog = true }
                         )
                         SignalCard(
-                            telemetry = telemetry,
+                            viewModel = viewModel,
                             status = status,
                             onShowWarnings = { reportWarnings = content.warnings },
                             warnings = content.warnings.size
@@ -227,10 +231,9 @@ fun PerformScreen(
                             onToggle = viewModel::toggleEffect,
                             onOpenEffects = onOpenEffects
                         )
-                        MasterSection(
+                        LiveMasterSection(
+                            viewModel = viewModel,
                             effects = effects,
-                            meterLeft = telemetry.meterLeft,
-                            meterRight = telemetry.meterRight,
                             onGainChange = { viewModel.setEffectParam(Fx.MasterGain, it) }
                         )
                         FooterHint(instrumentCount = instrumentCount.size, onOpenLibrary = onOpenLibrary)
@@ -240,7 +243,7 @@ fun PerformScreen(
                 InstrumentCard(
                     current = content,
                     status = status,
-                    telemetry = telemetry,
+                    viewModel = viewModel,
                     loading = loading,
                     loadProgress = loadProgress,
                     onReload = viewModel::reloadCurrent,
@@ -252,7 +255,7 @@ fun PerformScreen(
                     onChoosePreset = { showPresetDialog = true }
                 )
                 SignalCard(
-                    telemetry = telemetry,
+                    viewModel = viewModel,
                     status = status,
                     onShowWarnings = { reportWarnings = content.warnings },
                     warnings = content.warnings.size
@@ -262,10 +265,9 @@ fun PerformScreen(
                     onToggle = viewModel::toggleEffect,
                     onOpenEffects = onOpenEffects
                 )
-                MasterSection(
+                LiveMasterSection(
+                    viewModel = viewModel,
                     effects = effects,
-                    meterLeft = telemetry.meterLeft,
-                    meterRight = telemetry.meterRight,
                     onGainChange = { viewModel.setEffectParam(Fx.MasterGain, it) }
                 )
                 FooterHint(instrumentCount = instrumentCount.size, onOpenLibrary = onOpenLibrary)
@@ -273,6 +275,38 @@ fun PerformScreen(
             Spacer(Modifier.height(2.dp))
         }
     }
+}
+
+@Composable
+private fun LiveMasterSection(
+    viewModel: PlayerViewModel,
+    effects: EffectsState,
+    onGainChange: (Float) -> Unit
+) {
+    val telemetry by viewModel.telemetry.collectAsStateWithLifecycle()
+    MasterSection(
+        effects = effects,
+        meterLeft = telemetry.meterLeft,
+        meterRight = telemetry.meterRight,
+        onGainChange = onGainChange
+    )
+}
+
+@Composable
+private fun ActiveVoicesMetric(
+    viewModel: PlayerViewModel,
+    modifier: Modifier = Modifier
+) {
+    val telemetry by viewModel.telemetry.collectAsStateWithLifecycle()
+    Metric(
+        value = telemetry.activeVoices.toString(),
+        label = pluralStringResource(
+            R.plurals.status_voices,
+            telemetry.activeVoices,
+            telemetry.activeVoices
+        ),
+        modifier = modifier
+    )
 }
 
 @Composable
@@ -474,7 +508,7 @@ private fun EmptyPerform(
 private fun InstrumentCard(
     current: CurrentInstrument,
     status: EngineStatus,
-    telemetry: Telemetry,
+    viewModel: PlayerViewModel,
     loading: Boolean,
     loadProgress: Float,
     onReload: () -> Unit,
@@ -598,9 +632,8 @@ private fun InstrumentCard(
                 accent = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.weight(1.1f)
             )
-            Metric(
-                value = telemetry.activeVoices.toString(),
-                label = pluralStringResource(R.plurals.status_voices, telemetry.activeVoices, telemetry.activeVoices),
+            ActiveVoicesMetric(
+                viewModel = viewModel,
                 modifier = Modifier.weight(1f)
             )
         }
@@ -708,7 +741,7 @@ private fun InstrumentCard(
                     )
                 }
                 Icon(
-                    Icons.Rounded.KeyboardArrowRight,
+                    Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                     contentDescription = null,
                     modifier = Modifier.size(18.dp)
                 )
@@ -719,11 +752,12 @@ private fun InstrumentCard(
 
 @Composable
 private fun SignalCard(
-    telemetry: Telemetry,
+    viewModel: PlayerViewModel,
     status: EngineStatus,
     onShowWarnings: () -> Unit,
     warnings: Int
 ) {
+    val telemetry by viewModel.telemetry.collectAsStateWithLifecycle()
     SfzCard {
         CardHeader(
             title = stringResource(R.string.perform_scope),
@@ -860,7 +894,7 @@ private data class QuickEffect(
     val key: String,
     val titleRes: Int,
     val enabled: Boolean,
-    val mix: Float,
+    val detail: String,
     val accent: Color,
     val icon: @Composable () -> Unit
 )
@@ -876,7 +910,7 @@ private fun QuickEffectsCard(
             key = Fx.FilterEnabled,
             titleRes = R.string.effects_filter,
             enabled = effects.filterEnabled,
-            mix = effects.filterMix,
+            detail = stringResource(R.string.param_mix) + " " + formatPercent(effects.filterMix),
             accent = FilterAccent,
             icon = { Icon(Icons.Rounded.FilterAlt, null, tint = FilterAccent, modifier = Modifier.size(17.dp)) }
         ),
@@ -884,15 +918,31 @@ private fun QuickEffectsCard(
             key = Fx.DriveEnabled,
             titleRes = R.string.effects_drive,
             enabled = effects.driveEnabled,
-            mix = effects.driveMix,
+            detail = stringResource(R.string.param_mix) + " " + formatPercent(effects.driveMix),
             accent = DriveAccent,
             icon = { Icon(Icons.Rounded.Bolt, null, tint = DriveAccent, modifier = Modifier.size(17.dp)) }
+        ),
+        QuickEffect(
+            key = Fx.CompressorEnabled,
+            titleRes = R.string.effects_compressor,
+            enabled = effects.compressorEnabled,
+            detail = formatDb(effects.compressorThresholdDb) + " · " + formatRatio(effects.compressorRatio),
+            accent = CompressorAccent,
+            icon = { Icon(Icons.Rounded.Compress, null, tint = CompressorAccent, modifier = Modifier.size(17.dp)) }
+        ),
+        QuickEffect(
+            key = Fx.LimiterEnabled,
+            titleRes = R.string.effects_limiter,
+            enabled = effects.limiterEnabled,
+            detail = formatDb(effects.limiterCeilingDb),
+            accent = LimiterAccent,
+            icon = { Icon(Icons.Rounded.Shield, null, tint = LimiterAccent, modifier = Modifier.size(17.dp)) }
         ),
         QuickEffect(
             key = Fx.TremoloEnabled,
             titleRes = R.string.effects_tremolo,
             enabled = effects.tremoloEnabled,
-            mix = effects.tremoloDepth,
+            detail = stringResource(R.string.param_mix) + " " + formatPercent(effects.tremoloDepth),
             accent = TremoloAccent,
             icon = { Icon(Icons.Rounded.Animation, null, tint = TremoloAccent, modifier = Modifier.size(17.dp)) }
         ),
@@ -900,7 +950,7 @@ private fun QuickEffectsCard(
             key = Fx.ChorusEnabled,
             titleRes = R.string.effects_chorus,
             enabled = effects.chorusEnabled,
-            mix = effects.chorusMix,
+            detail = stringResource(R.string.param_mix) + " " + formatPercent(effects.chorusMix),
             accent = ChorusAccent,
             icon = { Icon(Icons.Rounded.AutoAwesome, null, tint = ChorusAccent, modifier = Modifier.size(17.dp)) }
         ),
@@ -908,7 +958,7 @@ private fun QuickEffectsCard(
             key = Fx.DelayEnabled,
             titleRes = R.string.effects_delay,
             enabled = effects.delayEnabled,
-            mix = effects.delayMix,
+            detail = stringResource(R.string.param_mix) + " " + formatPercent(effects.delayMix),
             accent = DelayAccent,
             icon = { Icon(Icons.Rounded.AvTimer, null, tint = DelayAccent, modifier = Modifier.size(17.dp)) }
         ),
@@ -916,7 +966,7 @@ private fun QuickEffectsCard(
             key = Fx.ReverbEnabled,
             titleRes = R.string.effects_reverb,
             enabled = effects.reverbEnabled,
-            mix = effects.reverbMix,
+            detail = stringResource(R.string.param_mix) + " " + formatPercent(effects.reverbMix),
             accent = ReverbAccent,
             icon = { Icon(Icons.Rounded.GraphicEq, null, tint = ReverbAccent, modifier = Modifier.size(17.dp)) }
         )
@@ -1011,13 +1061,11 @@ private fun QuickEffectTile(
                     maxLines = 1
                 )
                 Text(
-                    text = if (item.enabled) {
-                        stringResource(R.string.param_mix) + " " + formatPercent(item.mix)
-                    } else {
-                        stringResource(R.string.label_off)
-                    },
+                    text = if (item.enabled) item.detail else stringResource(R.string.label_off),
                     style = MaterialTheme.typography.labelSmall,
-                    color = activeColor.copy(alpha = 0.85f)
+                    color = activeColor.copy(alpha = 0.85f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             Box(

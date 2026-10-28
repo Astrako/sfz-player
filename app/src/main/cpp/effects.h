@@ -223,11 +223,18 @@ private:
     std::atomic<float> limiterEnabled_{1.0f};
     std::atomic<float> limiterCeilingDb_{-0.3f};
     std::atomic<float> limiterReleaseMs_{120.0f};
+    std::atomic<float> limiterLookaheadMs_{0.0f};
 
     float compressorGain_ = 1.0f;
     float compressorMakeupSmoothed_ = 1.0f;
     float masterGainSmoothed_ = 1.0f;
     float limiterGain_ = 1.0f;
+    std::vector<float> limiterDelayL_;
+    std::vector<float> limiterDelayR_;
+    std::vector<int> limiterPeakQueue_;
+    int limiterDelayWrite_ = 0;
+    int limiterPeakHead_ = 0;
+    int limiterPeakCount_ = 0;
 };
 
 } // namespace sfz

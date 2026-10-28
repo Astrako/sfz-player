@@ -59,6 +59,16 @@ class EffectsStateTest {
             state.update(Fx.LimiterRelease, 5000f).limiterReleaseMs,
             0f
         )
+        assertEquals(
+            0f,
+            state.update(Fx.LimiterLookahead, -1f).limiterLookaheadMs,
+            0f
+        )
+        assertEquals(
+            5f,
+            state.update(Fx.LimiterLookahead, 9f).limiterLookaheadMs,
+            0f
+        )
     }
 
     @Test

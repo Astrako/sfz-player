@@ -88,6 +88,55 @@ class PresetRepository(context: Context) {
         }
     }
 
+    fun exportJson(): String {
+        val array = JSONArray()
+        for (preset in _presets.value.filterNot { it.factory }) {
+            array.put(
+                JSONObject().apply {
+                    put("name", preset.name)
+                    put("createdAt", preset.createdAt)
+                    put("effects", preset.effects.toJson())
+                }
+            )
+        }
+        return JSONObject().apply {
+            put("version", 1)
+            put("presets", array)
+        }.toString(2)
+    }
+
+    fun importJson(raw: String): Int {
+        val root = runCatching { JSONObject(raw) }.getOrNull() ?: return 0
+        val array = root.optJSONArray("presets") ?: return 0
+        var imported = 0
+        synchronized(this) {
+            val next = _presets.value.filterNot { it.factory }.toMutableList()
+            for (i in 0 until array.length()) {
+                val obj = array.optJSONObject(i) ?: continue
+                val name = obj.optString("name").trim()
+                if (name.isBlank()) continue
+                val effects = obj.optJSONObject("effects")?.let(EffectsState::fromJson) ?: continue
+                val existing = next.indexOfFirst { it.name.equals(name, ignoreCase = true) }
+                val preset = if (existing >= 0) {
+                    next[existing].copy(effects = effects)
+                } else {
+                    Preset(
+                        id = UUID.randomUUID().toString(),
+                        name = name,
+                        effects = effects,
+                        factory = false,
+                        createdAt = System.currentTimeMillis()
+                    )
+                }
+                if (existing >= 0) next[existing] = preset else next.add(preset)
+                imported++
+            }
+            _presets.value = FACTORY_PRESETS + next
+            persist()
+        }
+        return imported
+    }
+
     private fun readUserPresets(): List<Preset> {
         if (!file.exists()) return emptyList()
         return try {

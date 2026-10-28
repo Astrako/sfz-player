@@ -25,7 +25,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -49,6 +57,7 @@ fun RotaryKnob(
 ) {
     val currentValue by rememberUpdatedState(value)
     val currentOnChange by rememberUpdatedState(onChange)
+    val haptics = LocalHapticFeedback.current
     val span = (range.endInclusive - range.start).coerceAtLeast(0.0001f)
     val normalized = ((value - range.start) / span).coerceIn(0f, 1f)
     val trackColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.18f)
@@ -64,8 +73,27 @@ fun RotaryKnob(
         Canvas(
             modifier = Modifier
                 .size(knobSize)
-                .pointerInput(range) {
-                    detectDragGestures { change, dragAmount ->
+                .semantics {
+                    contentDescription = label
+                    stateDescription = formatter(value)
+                    progressBarRangeInfo = ProgressBarRangeInfo(normalized, 0f..1f)
+                    if (enabled) {
+                        setProgress { target ->
+                            currentOnChange(
+                                (range.start + target.coerceIn(0f, 1f) * span)
+                                    .coerceIn(range.start, range.endInclusive)
+                            )
+                            true
+                        }
+                    }
+                }
+                .pointerInput(range, enabled) {
+                    if (!enabled) return@pointerInput
+                    detectDragGestures(
+                        onDragStart = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                    ) { change, dragAmount ->
                         change.consume()
                         val delta = -dragAmount.y / (size.height * 1.8f)
                         val next = (currentValue + delta * span)

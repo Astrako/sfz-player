@@ -16,6 +16,11 @@ enum class MidiTarget(val key: String, val labelRes: Int) {
     ChorusMix(Fx.ChorusMix, R.string.midi_target_chorus_mix),
     PhaserMix(Fx.PhaserMix, R.string.midi_target_phaser_mix),
     TremoloDepth(Fx.TremoloDepth, R.string.midi_target_tremolo_depth),
+    CompressorThreshold(Fx.CompressorThreshold, R.string.midi_target_compressor_threshold),
+    CompressorMakeup(Fx.CompressorMakeup, R.string.midi_target_compressor_makeup),
+    CompressorEnabled(Fx.CompressorEnabled, R.string.midi_target_compressor_enabled),
+    LimiterCeiling(Fx.LimiterCeiling, R.string.midi_target_limiter_ceiling),
+    LimiterEnabled(Fx.LimiterEnabled, R.string.midi_target_limiter_enabled),
     MasterGain(Fx.MasterGain, R.string.midi_target_master_gain),
     EqLow(Fx.eqBand(0), R.string.midi_target_eq_low),
     EqMid(Fx.eqBand(3), R.string.midi_target_eq_mid),
@@ -23,7 +28,7 @@ enum class MidiTarget(val key: String, val labelRes: Int) {
 
     val isToggle: Boolean
         get() = this == FilterEnabled || this == ReverbEnabled || this == DelayEnabled ||
-            this == DriveEnabled
+            this == DriveEnabled || this == CompressorEnabled || this == LimiterEnabled
 
     companion object {
         fun fromKey(key: String): MidiTarget? = entries.firstOrNull { it.key == key }

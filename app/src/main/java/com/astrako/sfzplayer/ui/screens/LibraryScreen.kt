@@ -28,8 +28,8 @@ import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.PlaylistAdd
-import androidx.compose.material.icons.rounded.PlaylistAddCheck
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAddCheck
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
@@ -497,8 +497,8 @@ private fun InstrumentRow(
                 }
                 IconButton(onClick = onToggleSetlist, modifier = Modifier.size(32.dp)) {
                     Icon(
-                        if (isInSetlist) Icons.Rounded.PlaylistAddCheck
-                        else Icons.Rounded.PlaylistAdd,
+                        if (isInSetlist) Icons.AutoMirrored.Rounded.PlaylistAddCheck
+                        else Icons.AutoMirrored.Rounded.PlaylistAdd,
                         contentDescription = stringResource(
                             if (isInSetlist) R.string.library_setlist_remove
                             else R.string.library_setlist_add

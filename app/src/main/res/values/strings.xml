@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">SFZ Player</string>
-    <string name="app_brand">SFZ</string>
-    <string name="app_brand_suffix">player</string>
+    <string name="app_name" translatable="false">SFZ Player</string>
+    <string name="app_brand" translatable="false">SFZ</string>
+    <string name="app_brand_suffix" translatable="false">player</string>
     <string name="app_tagline">Sample instruments, live.</string>
 
     <!-- Navigation and common actions -->
@@ -168,14 +168,17 @@
     <string name="param_release">Release</string>
     <string name="param_makeup">Makeup</string>
     <string name="param_ceiling">Ceiling</string>
+    <string name="param_lookahead">Lookahead</string>
     <string name="filter_lowpass">LP</string>
     <string name="filter_highpass">HP</string>
     <string name="filter_bandpass">BP</string>
     <string name="effects_reset_effect">Reset effect</string>
+    <string name="effects_undo">Undo last effect change</string>
+    <string name="effects_undone">Effect change undone</string>
     <string name="effects_master_section">Output</string>
     <string name="effects_chain_caption">Filter → Drive → Phaser → Tremolo → Chorus → Delay → Reverb → EQ → Compressor → Limiter</string>
     <string name="effects_no_instrument_hint">Load an instrument to hear the effects.</string>
-    <string name="effects_tip">Tip: keep the reverb mix under 30% when playing through speakers to avoid muddy transients.</string>
+    <string name="effects_tip">Tip: keep the reverb mix under 30%% when playing through speakers to avoid muddy transients.</string>
     <string name="effects_toggle_desc">Enable %1$s</string>
     <plurals name="effects_active_count">
         <item quantity="one">%1$d active</item>
@@ -232,6 +235,11 @@
     <string name="midi_target_chorus_mix">Chorus mix</string>
     <string name="midi_target_phaser_mix">Phaser mix</string>
     <string name="midi_target_tremolo_depth">Tremolo depth</string>
+    <string name="midi_target_compressor_threshold">Compressor threshold</string>
+    <string name="midi_target_compressor_makeup">Compressor makeup</string>
+    <string name="midi_target_compressor_enabled">Compressor on/off</string>
+    <string name="midi_target_limiter_ceiling">Limiter ceiling</string>
+    <string name="midi_target_limiter_enabled">Limiter on/off</string>
     <string name="midi_target_master_gain">Master gain</string>
     <string name="midi_target_eq_low">EQ low</string>
     <string name="midi_target_eq_mid">EQ mid</string>
@@ -293,6 +301,12 @@
     <string name="presets_delete_body">“%1$s” will be permanently deleted.</string>
     <string name="presets_deleted">Preset deleted</string>
     <string name="presets_name_required">Enter a preset name</string>
+    <string name="presets_import">Import</string>
+    <string name="presets_export">Export</string>
+    <string name="presets_imported">Presets imported</string>
+    <string name="presets_exported">Presets exported</string>
+    <string name="presets_import_failed">Could not import presets</string>
+    <string name="presets_export_failed">Could not export presets</string>
     <string name="presets_overwrite">A preset with that name already exists. Saving will overwrite it.</string>
     <string name="presets_factory_readonly">Factory presets cannot be overwritten.</string>
     <string name="presets_summary_none">Dry signal</string>
@@ -407,6 +421,10 @@
     <string name="recorder_count_in">Count-in</string>
     <string name="recorder_count_in_desc">Wait for one or more bars before recording starts.</string>
     <string name="recorder_count_in_none">Off</string>
+    <string name="recorder_max_duration">Maximum duration</string>
+    <string name="recorder_max_duration_desc">Stops recording automatically to protect storage space.</string>
+    <string name="recorder_max_off">No limit</string>
+    <string name="recorder_minutes">%1$d min</string>
     <string name="recorder_count_in_running">Count-in · %1$.1f s</string>
     <plurals name="recorder_count_in_bars">
         <item quantity="one">%d bar</item>

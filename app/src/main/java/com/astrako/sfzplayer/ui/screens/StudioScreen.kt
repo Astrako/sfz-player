@@ -36,7 +36,7 @@ import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -52,9 +52,9 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -163,9 +163,11 @@ fun StudioScreen(
                             recordingFormat = settings.recordingFormat,
                             recordMetronome = settings.recordMetronome,
                             countInBars = settings.recordCountInBars,
+                            maxMinutes = settings.recordMaxMinutes,
                             onFormat = viewModel::setRecordingFormat,
                             onRecordMetronome = viewModel::setRecordMetronome,
                             onCountIn = viewModel::setRecordCountInBars,
+                            onMaxMinutes = viewModel::setRecordMaxMinutes,
                             onStart = viewModel::startRecording,
                             onStop = viewModel::stopRecording
                         )
@@ -194,9 +196,11 @@ fun StudioScreen(
                     recordingFormat = settings.recordingFormat,
                     recordMetronome = settings.recordMetronome,
                     countInBars = settings.recordCountInBars,
+                    maxMinutes = settings.recordMaxMinutes,
                     onFormat = viewModel::setRecordingFormat,
                     onRecordMetronome = viewModel::setRecordMetronome,
                     onCountIn = viewModel::setRecordCountInBars,
+                    onMaxMinutes = viewModel::setRecordMaxMinutes,
                     onStart = viewModel::startRecording,
                     onStop = viewModel::stopRecording
                 )
@@ -449,7 +453,7 @@ private fun MetronomeCard(
         Spacer(Modifier.height(14.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
-                Icons.Rounded.VolumeUp,
+                Icons.AutoMirrored.Rounded.VolumeUp,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(18.dp)
@@ -491,10 +495,11 @@ private fun MetronomeCard(
 
 @Composable
 private fun BeatDots(state: MetronomeUiState) {
-    val pulseState by produceState(initialValue = -1 to 0f, state) {
+    var pulseState by remember(state) { mutableStateOf(-1 to 0f) }
+    LaunchedEffect(state) {
         while (true) {
             if (!state.enabled) {
-                value = -1 to 0f
+                pulseState = -1 to 0f
             } else {
                 val beatMs = 60000.0 / state.bpm.toDouble()
                 val elapsed = (SystemClock.elapsedRealtime() - state.startedAtMs).coerceAtLeast(0L)
@@ -503,7 +508,7 @@ private fun BeatDots(state: MetronomeUiState) {
                 val tick = (elapsed / tickMs).toInt()
                 val beat = (tick / subdivision) % state.beatsPerBar.coerceAtLeast(1)
                 val fraction = ((elapsed % beatMs) / beatMs).toFloat()
-                value = beat to (1f - fraction)
+                pulseState = beat to (1f - fraction)
             }
             delay(16)
         }
@@ -571,9 +576,11 @@ private fun RecorderCard(
     recordingFormat: Int,
     recordMetronome: Boolean,
     countInBars: Int,
+    maxMinutes: Int,
     onFormat: (Int) -> Unit,
     onRecordMetronome: (Boolean) -> Unit,
     onCountIn: (Int) -> Unit,
+    onMaxMinutes: (Int) -> Unit,
     onStart: () -> Unit,
     onStop: () -> Unit
 ) {
@@ -720,6 +727,30 @@ private fun RecorderCard(
         )
         Text(
             text = stringResource(R.string.recorder_count_in_desc),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = stringResource(R.string.recorder_max_duration),
+            style = MaterialTheme.typography.titleSmall
+        )
+        Spacer(Modifier.height(6.dp))
+        val maxValues = listOf(0, 10, 30, 60)
+        val maxLabels = listOf(
+            stringResource(R.string.recorder_max_off),
+            stringResource(R.string.recorder_minutes, 10),
+            stringResource(R.string.recorder_minutes, 30),
+            stringResource(R.string.recorder_minutes, 60)
+        )
+        PillSelector(
+            options = maxLabels,
+            selectedIndex = maxValues.indexOf(maxMinutes).coerceAtLeast(0),
+            onSelected = { onMaxMinutes(maxValues[it]) },
+            accent = MaterialTheme.colorScheme.tertiary
+        )
+        Text(
+            text = stringResource(R.string.recorder_max_duration_desc),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

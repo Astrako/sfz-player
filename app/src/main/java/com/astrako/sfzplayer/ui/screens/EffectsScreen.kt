@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Animation
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AvTimer
@@ -28,6 +29,7 @@ import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Waves
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -74,7 +76,7 @@ fun EffectsScreen(
     modifier: Modifier = Modifier
 ) {
     val effects by viewModel.effects.collectAsStateWithLifecycle()
-    val telemetry by viewModel.telemetry.collectAsStateWithLifecycle()
+    val canUndo by viewModel.canUndo.collectAsStateWithLifecycle()
     val current by viewModel.currentInstrument.collectAsStateWithLifecycle()
 
     val scrollState = rememberScrollState()
@@ -89,7 +91,9 @@ fun EffectsScreen(
         ) {
             EffectsIntro(
                 activeCount = effects.activeEffectCount,
-                effects = effects
+                effects = effects,
+                canUndo = canUndo,
+                onUndo = viewModel::undoEffects
             )
             if (current == null) {
                 SfzCard {
@@ -516,10 +520,9 @@ fun EffectsScreen(
                     onParamChange = viewModel::setEffectParam
                 )
             }
-            MasterSection(
+            LiveMasterSection(
+                viewModel = viewModel,
                 effects = effects,
-                meterLeft = telemetry.meterLeft,
-                meterRight = telemetry.meterRight,
                 onGainChange = { viewModel.setEffectParam(Fx.MasterGain, it) }
             )
             SfzCard {
@@ -540,6 +543,21 @@ fun EffectsScreen(
             }
         }
     }
+}
+
+@Composable
+private fun LiveMasterSection(
+    viewModel: PlayerViewModel,
+    effects: EffectsState,
+    onGainChange: (Float) -> Unit
+) {
+    val telemetry by viewModel.telemetry.collectAsStateWithLifecycle()
+    MasterSection(
+        effects = effects,
+        meterLeft = telemetry.meterLeft,
+        meterRight = telemetry.meterRight,
+        onGainChange = onGainChange
+    )
 }
 
 @Composable
@@ -639,6 +657,13 @@ private fun LimiterSection(
                 10f..1000f,
                 ::formatMillisecondsValue,
                 Fx.LimiterRelease
+            ),
+            EffectParam(
+                stringResource(R.string.param_lookahead),
+                effects.limiterLookaheadMs,
+                0f..5f,
+                ::formatMillisecondsValue,
+                Fx.LimiterLookahead
             )
         ),
         onToggle = onToggle,
@@ -648,7 +673,12 @@ private fun LimiterSection(
 }
 
 @Composable
-private fun EffectsIntro(activeCount: kotlin.Int, effects: EffectsState) {
+private fun EffectsIntro(
+    activeCount: kotlin.Int,
+    effects: EffectsState,
+    canUndo: Boolean,
+    onUndo: () -> Unit
+) {
     val chain = listOf(
         Triple(stringResource(R.string.effects_filter), effects.filterEnabled, FilterAccent),
         Triple(stringResource(R.string.effects_drive), effects.driveEnabled, DriveAccent),
@@ -671,6 +701,17 @@ private fun EffectsIntro(activeCount: kotlin.Int, effects: EffectsState) {
                 )
             }
             Spacer(Modifier.width(10.dp))
+            IconButton(
+                onClick = onUndo,
+                enabled = canUndo,
+                modifier = Modifier.size(34.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.Undo,
+                    contentDescription = stringResource(R.string.effects_undo),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             StatusChip(
                 text = pluralStringResource(R.plurals.effects_active_count, activeCount, activeCount),
                 accent = if (activeCount > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,

@@ -231,7 +231,7 @@ class AudioRouteMonitor(context: Context) {
         runCatching {
             device.encodings.forEach { encodings.add(it) }
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             runCatching {
                 device.audioProfiles.forEach { profile: AudioProfile ->
                     profile.sampleRates.forEach { if (it in 8000..384000) rates.add(it) }

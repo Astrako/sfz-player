@@ -220,6 +220,7 @@ class NativeEngine {
         nativeSetEffect(handle, "limiterEnabled", if (state.limiterEnabled) 1f else 0f)
         nativeSetEffect(handle, "limiterCeilingDb", state.limiterCeilingDb)
         nativeSetEffect(handle, "limiterReleaseMs", state.limiterReleaseMs)
+        nativeSetEffect(handle, "limiterLookaheadMs", state.limiterLookaheadMs)
         nativeSetMasterGain(handle, state.masterGainDb)
     }
 

@@ -4,9 +4,13 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -30,9 +34,32 @@ jobs:
             -lm -o /tmp/sfz-player-native-tests
           /tmp/sfz-player-native-tests
 
+      - name: Native tests with sanitizers
+        run: |
+          g++ -std=c++20 -O1 -g -fno-omit-frame-pointer \
+            -fsanitize=address,undefined -Iapp/src/main/cpp \
+            tests/native_tests.cpp \
+            app/src/main/cpp/sfz.cpp \
+            app/src/main/cpp/path_utils.cpp \
+            app/src/main/cpp/effects.cpp \
+            -lm -o /tmp/sfz-player-native-tests-sanitized
+          ASAN_OPTIONS=detect_leaks=0 /tmp/sfz-player-native-tests-sanitized
+
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      - name: Unit tests and debug build
-        run: gradle :app:testDebugUnitTest :app:assembleDebug --no-daemon
+      - name: Unit tests, lint and APKs
+        run: |
+          ./gradlew :app:testDebugUnitTest :app:lintDebug \
+            :app:assembleDebug :app:assembleRelease --no-daemon
+
+      - name: Upload debug and release APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: sfz-player-apks
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            app/build/outputs/apk/release/*.apk
+            app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: error

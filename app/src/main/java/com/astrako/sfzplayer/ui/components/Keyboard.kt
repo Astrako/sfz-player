@@ -47,7 +47,9 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
@@ -234,6 +236,7 @@ private fun PianoKeys(
     val whiteCount = if (wide) 21 else 14
     val accent = MaterialTheme.colorScheme.primary
     val activeNotes = remember { mutableStateMapOf<Int, Int>() }
+    val haptics = LocalHapticFeedback.current
     val currentTouchVelocity by rememberUpdatedState(touchVelocity)
     val currentNoteOn by rememberUpdatedState(onNoteOn)
     val currentNoteOff by rememberUpdatedState(onNoteOff)
@@ -255,6 +258,7 @@ private fun PianoKeys(
                 100
             }
             currentNoteOn(key.note, velocity)
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         }
         activeNotes[key.note] = existing + 1
     }

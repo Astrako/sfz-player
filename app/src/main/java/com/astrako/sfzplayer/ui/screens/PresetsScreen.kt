@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bookmarks
@@ -30,6 +32,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -75,6 +78,12 @@ fun PresetsScreen(
 
     var saveDialog by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<Preset?>(null) }
+    val exportPresets = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri -> uri?.let(viewModel::exportPresets) }
+    val importPresets = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri -> uri?.let(viewModel::importPresets) }
 
     if (saveDialog) {
         NameDialog(
@@ -113,6 +122,17 @@ fun PresetsScreen(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(onClick = { importPresets.launch(arrayOf("application/json", "text/plain", "*/*")) }) {
+                    Text(stringResource(R.string.presets_import))
+                }
+                OutlinedButton(onClick = { exportPresets.launch("sfz-player-presets.json") }) {
+                    Text(stringResource(R.string.presets_export))
+                }
+            }
             if (wide) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),

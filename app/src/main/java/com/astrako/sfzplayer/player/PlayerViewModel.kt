@@ -193,6 +193,11 @@ class PlayerViewModel(application: Application) :
 
     private val _effects = MutableStateFlow(container.settings.loadEffects())
     val effects: StateFlow<EffectsState> = _effects.asStateFlow()
+    private val effectsUndo = ArrayDeque<EffectsState>()
+    private val _canUndo = MutableStateFlow(false)
+    val canUndo: StateFlow<Boolean> = _canUndo.asStateFlow()
+    private var lastEffectKey: String? = null
+    private var lastEffectChangeAt = 0L
 
     private val recordingStore = RecordingStore(context)
     private val midiRecorder = MidiRecorder()
@@ -272,9 +277,7 @@ class PlayerViewModel(application: Application) :
     private var metronomeSaveJob: Job? = null
     private var recorderTimerJob: Job? = null
     private var countInJob: Job? = null
-    // Tracks the metronome we enabled for a count-in so it can be switched off
-    // again when the recording ends, without touching a user-enabled metronome.
-    private var metronomeAutoEnabledForCountIn = false
+    private val countInMetronomeGuard = CountInMetronomeGuard()
     private var audioJob: Job? = null
     private var pendingAudioTemp: File? = null
     private var pendingMidiTemp: File? = null
@@ -624,6 +627,8 @@ class PlayerViewModel(application: Application) :
                 ?.let { runCatching { EffectsState.fromJson(JSONObject(it)) }.getOrNull() }
             if (effects != null) {
                 _effects.value = effects
+                effectsUndo.clear()
+                _canUndo.value = false
                 _baseEffects.value = effects
                 engine.applyEffects(effects)
                 container.settings.saveEffects(effects)
@@ -860,6 +865,7 @@ class PlayerViewModel(application: Application) :
     // -------------------------------------------------------------- effects
 
     fun setEffectParam(key: String, value: Float) {
+        rememberEffectsForUndo(key)
         val updated = _effects.value.update(key, value)
         _effects.value = updated
         if (key == Fx.MasterGain) {
@@ -870,12 +876,36 @@ class PlayerViewModel(application: Application) :
         scheduleEffectsSave(updated)
     }
 
+    private fun rememberEffectsForUndo(key: String) {
+        val now = SystemClock.elapsedRealtime()
+        if (key != lastEffectKey || now - lastEffectChangeAt > 600L) {
+            effectsUndo.addLast(_effects.value)
+            while (effectsUndo.size > 30) effectsUndo.removeFirst()
+        }
+        lastEffectKey = key
+        lastEffectChangeAt = now
+        _canUndo.value = effectsUndo.isNotEmpty()
+    }
+
+    fun undoEffects() {
+        if (effectsUndo.isEmpty()) return
+        val previous = effectsUndo.removeLast()
+        _effects.value = previous
+        engine.applyEffects(previous)
+        container.settings.saveEffects(previous)
+        saveCurrentProfileNow()
+        lastEffectKey = null
+        _canUndo.value = effectsUndo.isNotEmpty()
+        messageChannel.trySend(context.getString(R.string.effects_undone))
+    }
+
     fun toggleEffect(key: String) {
         val current = _effects.value
         setEffectParam(key, if (current.boolean(key)) 0f else 1f)
     }
 
     fun resetEffect(group: String) {
+        rememberEffectsForUndo("reset:$group")
         val d = EffectsState()
         val e = _effects.value
         val updated = when (group) {
@@ -942,7 +972,8 @@ class PlayerViewModel(application: Application) :
             "limiter" -> e.copy(
                 limiterEnabled = d.limiterEnabled,
                 limiterCeilingDb = d.limiterCeilingDb,
-                limiterReleaseMs = d.limiterReleaseMs
+                limiterReleaseMs = d.limiterReleaseMs,
+                limiterLookaheadMs = d.limiterLookaheadMs
             )
             else -> e
         }
@@ -1078,18 +1109,15 @@ class PlayerViewModel(application: Application) :
     fun startRecording() {
         val current = _recorder.value
         if (current.active || current.countIn) return
-        metronomeAutoEnabledForCountIn = false
+        countInMetronomeGuard.clear()
         if (!current.audioEnabled && !current.midiEnabled) {
             messageChannel.trySend(context.getString(R.string.recorder_select_track))
             return
         }
         val countInBars = settings.value.recordCountInBars
         if (countInBars > 0) {
-            if (!_metronome.value.enabled) {
+            if (countInMetronomeGuard.begin(_metronome.value.enabled)) {
                 setMetronomeEnabled(true)
-                metronomeAutoEnabledForCountIn = true
-            } else {
-                metronomeAutoEnabledForCountIn = false
             }
             val beatMs = 60000L / _metronome.value.bpm.coerceAtLeast(30)
             val totalMs = beatMs * _metronome.value.beatsPerBar.coerceAtLeast(1) * countInBars
@@ -1191,15 +1219,20 @@ class PlayerViewModel(application: Application) :
             while (isActive) {
                 delay(100)
                 if (!_recorder.value.active) break
-                _recorder.update { it.copy(elapsedMs = SystemClock.elapsedRealtime() - startedAt) }
+                val elapsed = SystemClock.elapsedRealtime() - startedAt
+                _recorder.update { it.copy(elapsedMs = elapsed) }
+                val maxMinutes = settings.value.recordMaxMinutes
+                if (maxMinutes > 0 && elapsed >= maxMinutes * 60_000L) {
+                    stopRecording()
+                    break
+                }
             }
         }
         messageChannel.trySend(context.getString(R.string.recorder_started))
     }
 
     private fun stopCountInMetronomeIfNeeded() {
-        if (!metronomeAutoEnabledForCountIn) return
-        metronomeAutoEnabledForCountIn = false
+        if (!countInMetronomeGuard.takeStopRequest()) return
         setMetronomeEnabled(false)
     }
 
@@ -1461,6 +1494,7 @@ class PlayerViewModel(application: Application) :
 
 
     fun loadPreset(preset: Preset) {
+        rememberEffectsForUndo("preset:${preset.id}")
         _effects.value = preset.effects
         _baseEffects.value = preset.effects
         _activePresetId.value = preset.id
@@ -1491,6 +1525,37 @@ class PlayerViewModel(application: Application) :
             _baseEffects.value = _effects.value
         }
         messageChannel.trySend(context.getString(R.string.presets_deleted))
+    }
+
+    fun exportPresets(uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val exported = runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { output ->
+                    output.write(container.presets.exportJson().toByteArray(Charsets.UTF_8))
+                } != null
+            }.getOrDefault(false)
+            messageChannel.trySend(
+                context.getString(
+                    if (exported) R.string.presets_exported
+                    else R.string.presets_export_failed
+                )
+            )
+        }
+    }
+
+    fun importPresets(uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val raw = runCatching {
+                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+            }.getOrNull()
+            val imported = raw?.let { container.presets.importJson(it) } ?: 0
+            messageChannel.trySend(
+                context.getString(
+                    if (imported > 0) R.string.presets_imported
+                    else R.string.presets_import_failed
+                )
+            )
+        }
     }
 
     // ---------------------------------------------------------------- MIDI
@@ -1720,13 +1785,18 @@ class PlayerViewModel(application: Application) :
                 MidiTarget.PhaserMix,
                 MidiTarget.TremoloDepth -> normalized
                 MidiTarget.MasterGain -> -24f + normalized * 36f
+                MidiTarget.CompressorThreshold -> -60f + normalized * 60f
+                MidiTarget.CompressorMakeup -> normalized * 24f
+                MidiTarget.LimiterCeiling -> -12f + normalized * 12f
                 MidiTarget.EqLow,
                 MidiTarget.EqMid,
                 MidiTarget.EqHigh -> -12f + normalized * 24f
                 MidiTarget.FilterEnabled,
                 MidiTarget.ReverbEnabled,
                 MidiTarget.DelayEnabled,
-                MidiTarget.DriveEnabled -> if (value >= 64) 1f else 0f
+                MidiTarget.DriveEnabled,
+                MidiTarget.CompressorEnabled,
+                MidiTarget.LimiterEnabled -> if (value >= 64) 1f else 0f
             }
             setEffectParam(target.key, targetValue)
         }
@@ -1885,6 +1955,11 @@ class PlayerViewModel(application: Application) :
     fun setRecordCountInBars(bars: Int) {
         if (_recorder.value.active) return
         container.settings.update { it.copy(recordCountInBars = bars.coerceIn(0, 4)) }
+    }
+
+    fun setRecordMaxMinutes(minutes: Int) {
+        if (_recorder.value.active) return
+        container.settings.update { it.copy(recordMaxMinutes = minutes.coerceIn(0, 240)) }
     }
 
     fun resetAudioStats() {

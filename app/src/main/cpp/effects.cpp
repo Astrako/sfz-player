@@ -144,6 +144,9 @@ void EffectsProcessor::prepare(double sampleRate) {
     chorusBufferR_.assign(static_cast<size_t>(sampleRate_ * 0.08) + 8, 0.0f);
     delayBufferL_.assign(static_cast<size_t>(sampleRate_ * 2.05) + 8, 0.0f);
     delayBufferR_.assign(static_cast<size_t>(sampleRate_ * 2.05) + 8, 0.0f);
+    limiterDelayL_.assign(static_cast<size_t>(sampleRate_ * 0.006) + 8, 0.0f);
+    limiterDelayR_.assign(static_cast<size_t>(sampleRate_ * 0.006) + 8, 0.0f);
+    limiterPeakQueue_.assign(static_cast<size_t>(sampleRate_ * 0.006) + 9, 0);
     reset();
 }
 
@@ -178,6 +181,11 @@ void EffectsProcessor::reset() {
         compressorEnabled_.load() > 0.5f ? dbToGain(compressorMakeupDb_.load()) : 1.0f;
     masterGainSmoothed_ = 1.0f;
     limiterGain_ = 1.0f;
+    std::fill(limiterDelayL_.begin(), limiterDelayL_.end(), 0.0f);
+    std::fill(limiterDelayR_.begin(), limiterDelayR_.end(), 0.0f);
+    limiterDelayWrite_ = 0;
+    limiterPeakHead_ = 0;
+    limiterPeakCount_ = 0;
 
     filterMixSmoothed_ = filterEnabled_.load() > 0.5f ? filterMix_.load() : 0.0f;
     filterCutoffSmoothed_ = filterCutoff_.load();
@@ -262,6 +270,8 @@ void EffectsProcessor::setParam(const std::string& name, float value) {
         limiterCeilingDb_.store(clampf(value, -12.0f, 0.0f));
     } else if (name == "limiterReleaseMs") {
         limiterReleaseMs_.store(clampf(value, 10.0f, 1000.0f));
+    } else if (name == "limiterLookaheadMs") {
+        limiterLookaheadMs_.store(clampf(value, 0.0f, 5.0f));
     }
     else if (name.size() == 7 && name.compare(0, 6, "eqBand") == 0 &&
              name[6] >= '0' && name[6] <= '9') {
@@ -317,6 +327,7 @@ float EffectsProcessor::getParam(const std::string& name) const {
     if (name == "limiterEnabled") return limiterEnabled_.load();
     if (name == "limiterCeilingDb") return limiterCeilingDb_.load();
     if (name == "limiterReleaseMs") return limiterReleaseMs_.load();
+    if (name == "limiterLookaheadMs") return limiterLookaheadMs_.load();
     if (name.size() == 7 && name.compare(0, 6, "eqBand") == 0 &&
         name[6] >= '0' && name[6] <= '9') {
         return eqGain_[static_cast<size_t>(name[6] - '0')].load();
@@ -732,7 +743,7 @@ void EffectsProcessor::processEqualizer(float* stereo, int frames) {
 
 void EffectsProcessor::processCompressor(float* stereo, int frames) {
     const bool enabled = compressorEnabled_.load() > 0.5f;
-    const float thresholdDb = compressorThresholdDb_.load();
+    const float threshold = dbToGain(compressorThresholdDb_.load());
     const float ratio = std::max(1.0f, compressorRatio_.load());
     const float attackMs = std::max(0.1f, compressorAttackMs_.load());
     const float releaseMs = std::max(10.0f, compressorReleaseMs_.load());
@@ -748,30 +759,38 @@ void EffectsProcessor::processCompressor(float* stereo, int frames) {
         return;
     }
 
-    const float slope = 1.0f - 1.0f / ratio;
-    for (int i = 0; i < frames; ++i) {
-        const float left = stereo[i * 2];
-        const float right = stereo[i * 2 + 1];
+    // A block detector keeps the transcendental math out of the per-sample
+    // path. The gain envelope is still smoothed per sample, so attack and
+    // release remain responsive without a log/pow call on every frame.
+    constexpr int kDetectorBlock = 64;
+    const float exponent = 1.0f / ratio - 1.0f;
+    for (int offset = 0; offset < frames; offset += kDetectorBlock) {
+        const int count = std::min(kDetectorBlock, frames - offset);
         float targetGain = 1.0f;
         if (enabled) {
-            const float peak = std::max(std::fabs(left), std::fabs(right));
-            if (peak > 1.0e-6f) {
-                const float overDb = gainToDb(peak) - thresholdDb;
-                if (overDb > 0.0f) {
-                    targetGain = dbToGain(-overDb * slope);
-                }
+            float peak = 0.0f;
+            for (int i = 0; i < count; ++i) {
+                const int index = offset + i;
+                peak = std::max(peak, std::fabs(stereo[index * 2]));
+                peak = std::max(peak, std::fabs(stereo[index * 2 + 1]));
+            }
+            if (peak > threshold) {
+                targetGain = std::pow(peak / threshold, exponent);
             }
         }
-        if (targetGain < compressorGain_) {
-            compressorGain_ += (targetGain - compressorGain_) * attackCoefficient;
-        } else {
-            compressorGain_ += (targetGain - compressorGain_) * releaseCoefficient;
+        for (int i = 0; i < count; ++i) {
+            const int index = offset + i;
+            if (targetGain < compressorGain_) {
+                compressorGain_ += (targetGain - compressorGain_) * attackCoefficient;
+            } else {
+                compressorGain_ += (targetGain - compressorGain_) * releaseCoefficient;
+            }
+            compressorMakeupSmoothed_ +=
+                (makeupTarget - compressorMakeupSmoothed_) * makeupCoefficient;
+            const float gain = compressorGain_ * compressorMakeupSmoothed_;
+            stereo[index * 2] *= gain;
+            stereo[index * 2 + 1] *= gain;
         }
-        compressorMakeupSmoothed_ +=
-            (makeupTarget - compressorMakeupSmoothed_) * makeupCoefficient;
-        const float gain = compressorGain_ * compressorMakeupSmoothed_;
-        stereo[i * 2] = left * gain;
-        stereo[i * 2 + 1] = right * gain;
     }
 }
 
@@ -782,17 +801,72 @@ void EffectsProcessor::processLimiter(float* stereo, int frames, float masterGai
     const float releaseMs = std::max(10.0f, limiterReleaseMs_.load());
     const float releaseCoefficient = 1.0f - std::exp(
         -1.0f / (releaseMs * 0.001f * static_cast<float>(sampleRate_)));
+    const int maxDelay = static_cast<int>(limiterDelayL_.size());
+    const int queueCapacity = static_cast<int>(limiterPeakQueue_.size());
+    int delaySamples = static_cast<int>(
+        std::round(limiterLookaheadMs_.load() * 0.001f * static_cast<float>(sampleRate_)));
+    delaySamples = clampi(delaySamples, 0, std::max(0, maxDelay - 1));
+    const bool delayed = enabled && delaySamples > 0;
+    const float attackCoefficient = delayed
+        ? 1.0f - std::exp(-4.0f / static_cast<float>(delaySamples))
+        : 1.0f;
+    auto peakAt = [&](int index) {
+        return std::max(std::fabs(limiterDelayL_[static_cast<size_t>(index)]),
+                        std::fabs(limiterDelayR_[static_cast<size_t>(index)]));
+    };
     for (int i = 0; i < frames; ++i) {
         const float gain = masterGainSmoothed_;
-        float left = stereo[i * 2] * gain;
-        float right = stereo[i * 2 + 1] * gain;
+        const float inputLeft = stereo[i * 2] * gain;
+        const float inputRight = stereo[i * 2 + 1] * gain;
+        const float inputPeak = std::max(std::fabs(inputLeft), std::fabs(inputRight));
+        const int writeIndex = limiterDelayWrite_;
+        limiterDelayL_[static_cast<size_t>(writeIndex)] = inputLeft;
+        limiterDelayR_[static_cast<size_t>(writeIndex)] = inputRight;
+
+        if (queueCapacity > 0) {
+            while (limiterPeakCount_ > 0) {
+                const int front = limiterPeakQueue_[static_cast<size_t>(limiterPeakHead_)];
+                const int age = (writeIndex - front + maxDelay) % maxDelay;
+                if (age <= delaySamples) break;
+                limiterPeakHead_ = (limiterPeakHead_ + 1) % queueCapacity;
+                --limiterPeakCount_;
+            }
+            while (limiterPeakCount_ > 0) {
+                const int backPosition =
+                    (limiterPeakHead_ + limiterPeakCount_ - 1) % queueCapacity;
+                const int back = limiterPeakQueue_[static_cast<size_t>(backPosition)];
+                if (peakAt(back) > inputPeak) break;
+                --limiterPeakCount_;
+            }
+            const int tail = (limiterPeakHead_ + limiterPeakCount_) % queueCapacity;
+            limiterPeakQueue_[static_cast<size_t>(tail)] = writeIndex;
+            ++limiterPeakCount_;
+        }
+
+        float left = inputLeft;
+        float right = inputRight;
+        float detectorPeak = inputPeak;
+        if (delayed) {
+            const int readIndex = (writeIndex - delaySamples + maxDelay) % maxDelay;
+            left = limiterDelayL_[static_cast<size_t>(readIndex)];
+            right = limiterDelayR_[static_cast<size_t>(readIndex)];
+            if (limiterPeakCount_ > 0) {
+                detectorPeak =
+                    peakAt(limiterPeakQueue_[static_cast<size_t>(limiterPeakHead_)]);
+            }
+        }
+
         if (enabled) {
-            const float peak = std::max(std::fabs(left), std::fabs(right));
-            const float target = peak > ceiling ? ceiling / peak : 1.0f;
-            // Instant attack catches the peak that is already in the buffer;
-            // the release is smoothed so gain recovers without pumping.
+            const float target = detectorPeak > ceiling ? ceiling / detectorPeak : 1.0f;
             if (target < limiterGain_) {
-                limiterGain_ = target;
+                if (delayed) {
+                    // The peak is still inside the lookahead window, so the
+                    // gain can ramp down before it reaches the output.
+                    limiterGain_ += (target - limiterGain_) * attackCoefficient;
+                } else {
+                    // Instant attack catches the peak already in the buffer.
+                    limiterGain_ = target;
+                }
             } else {
                 limiterGain_ += (1.0f - limiterGain_) * releaseCoefficient;
             }
@@ -803,6 +877,7 @@ void EffectsProcessor::processLimiter(float* stereo, int frames, float masterGai
         }
         stereo[i * 2] = softLimit(left) * 0.985f;
         stereo[i * 2 + 1] = softLimit(right) * 0.985f;
+        if (++limiterDelayWrite_ >= maxDelay) limiterDelayWrite_ = 0;
     }
 }
 
