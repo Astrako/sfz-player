@@ -1,23 +1,31 @@
 package com.astrako.sfzplayer.ui.theme
 
 import android.app.Activity
+import android.os.Build
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
-import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import com.astrako.sfzplayer.settings.CustomThemeColors
 import com.astrako.sfzplayer.settings.ThemeMode
+import com.astrako.sfzplayer.settings.ThemeVariant
 
 private val DarkScheme = darkColorScheme(
     primary = MintDark,
@@ -526,6 +534,186 @@ private val SageScheme = lightColorScheme(
     surfaceContainerHighest = Color(0xFFE2E8E1)
 )
 
+private fun paletteScheme(
+    dark: Boolean,
+    primary: Color,
+    secondary: Color,
+    tertiary: Color,
+    background: Color,
+    surface: Color
+): ColorScheme {
+    val onBackground = contentOn(background)
+    val onSurface = contentOn(surface)
+    val surfaceVariant = if (dark) {
+        blendColors(surface, Color.White, 0.10f)
+    } else {
+        blendColors(surface, Color.Black, 0.08f)
+    }
+    val onSurfaceVariant = blendColors(onSurface, surfaceVariant, 0.42f)
+    val outline = blendColors(onSurface, surface, 0.55f)
+    val outlineVariant = blendColors(surface, onSurface, 0.20f)
+    val lowest = if (dark) blendColors(surface, Color.Black, 0.35f) else Color.White
+    val low = if (dark) blendColors(surface, Color.Black, 0.16f) else blendColors(surface, Color.White, 0.55f)
+    val high = if (dark) blendColors(surface, Color.White, 0.06f) else blendColors(surface, Color.Black, 0.04f)
+    val highest = if (dark) blendColors(surface, Color.White, 0.12f) else blendColors(surface, Color.Black, 0.08f)
+    val brightness = if (dark) blendColors(surface, Color.White, 0.18f) else Color.White
+    val dim = if (dark) blendColors(surface, Color.Black, 0.25f) else blendColors(surface, Color.Black, 0.12f)
+    return if (dark) {
+        darkColorScheme(
+            primary = primary,
+            onPrimary = contentOn(primary),
+            primaryContainer = blendColors(primary, background, 0.58f),
+            onPrimaryContainer = contentOn(blendColors(primary, background, 0.58f)),
+            inversePrimary = blendColors(primary, Color.White, 0.35f),
+            secondary = secondary,
+            onSecondary = contentOn(secondary),
+            secondaryContainer = blendColors(secondary, background, 0.58f),
+            onSecondaryContainer = contentOn(blendColors(secondary, background, 0.58f)),
+            tertiary = tertiary,
+            onTertiary = contentOn(tertiary),
+            tertiaryContainer = blendColors(tertiary, background, 0.58f),
+            onTertiaryContainer = contentOn(blendColors(tertiary, background, 0.58f)),
+            background = background,
+            onBackground = onBackground,
+            surface = surface,
+            onSurface = onSurface,
+            surfaceVariant = surfaceVariant,
+            onSurfaceVariant = onSurfaceVariant,
+            surfaceTint = primary,
+            inverseSurface = onBackground,
+            inverseOnSurface = background,
+            error = Color(0xFFFFB4AB),
+            onError = Color(0xFF690005),
+            errorContainer = Color(0xFF93000A),
+            onErrorContainer = Color(0xFFFFDAD6),
+            outline = outline,
+            outlineVariant = outlineVariant,
+            scrim = Color.Black,
+            surfaceBright = brightness,
+            surfaceDim = dim,
+            surfaceContainerLowest = lowest,
+            surfaceContainerLow = low,
+            surfaceContainer = surface,
+            surfaceContainerHigh = high,
+            surfaceContainerHighest = highest
+        )
+    } else {
+        lightColorScheme(
+            primary = primary,
+            onPrimary = contentOn(primary),
+            primaryContainer = blendColors(primary, Color.White, 0.72f),
+            onPrimaryContainer = contentOn(blendColors(primary, Color.White, 0.72f)),
+            inversePrimary = blendColors(primary, Color.Black, 0.20f),
+            secondary = secondary,
+            onSecondary = contentOn(secondary),
+            secondaryContainer = blendColors(secondary, Color.White, 0.72f),
+            onSecondaryContainer = contentOn(blendColors(secondary, Color.White, 0.72f)),
+            tertiary = tertiary,
+            onTertiary = contentOn(tertiary),
+            tertiaryContainer = blendColors(tertiary, Color.White, 0.72f),
+            onTertiaryContainer = contentOn(blendColors(tertiary, Color.White, 0.72f)),
+            background = background,
+            onBackground = onBackground,
+            surface = surface,
+            onSurface = onSurface,
+            surfaceVariant = surfaceVariant,
+            onSurfaceVariant = onSurfaceVariant,
+            surfaceTint = primary,
+            inverseSurface = onBackground,
+            inverseOnSurface = background,
+            error = Color(0xFFBA1A1A),
+            onError = Color.White,
+            errorContainer = Color(0xFFFFDAD6),
+            onErrorContainer = Color(0xFF410002),
+            outline = outline,
+            outlineVariant = outlineVariant,
+            scrim = Color.Black,
+            surfaceBright = brightness,
+            surfaceDim = dim,
+            surfaceContainerLowest = lowest,
+            surfaceContainerLow = low,
+            surfaceContainer = surface,
+            surfaceContainerHigh = high,
+            surfaceContainerHighest = highest
+        )
+    }
+}
+
+private val VintageAmpScheme = paletteScheme(
+    dark = false,
+    primary = Color(0xFF8B5A2B),
+    secondary = Color(0xFFC97B32),
+    tertiary = Color(0xFF5D7052),
+    background = Color(0xFFF1E7D4),
+    surface = Color(0xFFFBF4E6)
+)
+
+private val StudioConsoleScheme = paletteScheme(
+    dark = true,
+    primary = Color(0xFFFF5A5F),
+    secondary = Color(0xFFFFC857),
+    tertiary = Color(0xFF8DD3FF),
+    background = Color(0xFF090B0E),
+    surface = Color(0xFF14181D)
+)
+
+private val SynthwaveScheme = paletteScheme(
+    dark = true,
+    primary = Color(0xFFFF5FD2),
+    secondary = Color(0xFF5CE1FF),
+    tertiary = Color(0xFFFFD166),
+    background = Color(0xFF120A22),
+    surface = Color(0xFF1C1035)
+)
+
+private val PaperScoreScheme = paletteScheme(
+    dark = false,
+    primary = Color(0xFF7A2E3A),
+    secondary = Color(0xFFB08A3E),
+    tertiary = Color(0xFF3E5C6B),
+    background = Color(0xFFF6F1E6),
+    surface = Color(0xFFFFFCF5)
+)
+
+private val OledBlackScheme = paletteScheme(
+    dark = true,
+    primary = Color(0xFF7DF9FF),
+    secondary = Color(0xFFB6FFB0),
+    tertiary = Color(0xFFFFD6A5),
+    background = Color(0xFF000000),
+    surface = Color(0xFF050505)
+)
+
+private val HighContrastScheme = paletteScheme(
+    dark = true,
+    primary = Color(0xFFFFEB3B),
+    secondary = Color(0xFF00E5FF),
+    tertiary = Color(0xFFFF80AB),
+    background = Color(0xFF000000),
+    surface = Color(0xFF0A0A0A)
+)
+
+private fun adaptScheme(base: ColorScheme, dark: Boolean): ColorScheme {
+    val background = if (dark) {
+        blendColors(base.background, Color.Black, 0.78f)
+    } else {
+        blendColors(base.background, Color.White, 0.82f)
+    }
+    val surface = if (dark) {
+        blendColors(base.surface, Color.Black, 0.62f)
+    } else {
+        blendColors(base.surface, Color.White, 0.72f)
+    }
+    return paletteScheme(
+        dark = dark,
+        primary = base.primary,
+        secondary = base.secondary,
+        tertiary = base.tertiary,
+        background = background,
+        surface = surface
+    )
+}
+
 private fun blendColors(a: Color, b: Color, amount: Float): Color {
     val t = amount.coerceIn(0f, 1f)
     return Color(
@@ -656,19 +844,35 @@ private val SfzShapes = Shapes(
 fun SfzTheme(
     themeMode: ThemeMode = ThemeMode.System,
     customColors: CustomThemeColors = CustomThemeColors(),
+    themeVariant: ThemeVariant = ThemeVariant.Auto,
+    dynamicColor: Boolean = false,
+    fontScale: Float = 1.0f,
+    densityScale: Float = 1.0f,
+    fontFamily: FontFamily = FontFamily.Default,
     content: @Composable () -> Unit
 ) {
     val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
-    val darkTheme = when (themeMode) {
-        ThemeMode.System -> systemDark
+    val baseDark = when (themeMode) {
+        ThemeMode.System, ThemeMode.MaterialYou -> systemDark
         ThemeMode.Dark, ThemeMode.Midnight, ThemeMode.Sunset, ThemeMode.Ocean,
-        ThemeMode.Neon, ThemeMode.Ember, ThemeMode.Twilight -> true
+        ThemeMode.Neon, ThemeMode.Ember, ThemeMode.Twilight, ThemeMode.StudioConsole,
+        ThemeMode.Synthwave, ThemeMode.OledBlack, ThemeMode.HighContrast -> true
         ThemeMode.Light, ThemeMode.Nord, ThemeMode.Forest, ThemeMode.Sepia,
-        ThemeMode.Blossom, ThemeMode.Sage -> false
+        ThemeMode.Blossom, ThemeMode.Sage, ThemeMode.VintageAmp,
+        ThemeMode.PaperScore -> false
         ThemeMode.Custom -> customColors.dark
     }
-    val colorScheme = when (themeMode) {
-        ThemeMode.System -> if (systemDark) DarkScheme else LightScheme
+    val variantDark = when (themeVariant) {
+        ThemeVariant.Auto -> baseDark
+        ThemeVariant.Light -> false
+        ThemeVariant.Dark -> true
+    }
+    val context = LocalContext.current
+    val dynamicSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val useDynamic = dynamicColor && dynamicSupported
+    val baseScheme = when (themeMode) {
+        ThemeMode.System, ThemeMode.MaterialYou ->
+            if (systemDark) DarkScheme else LightScheme
         ThemeMode.Dark -> DarkScheme
         ThemeMode.Light -> LightScheme
         ThemeMode.Midnight -> MidnightScheme
@@ -682,8 +886,21 @@ fun SfzTheme(
         ThemeMode.Twilight -> TwilightScheme
         ThemeMode.Blossom -> BlossomScheme
         ThemeMode.Sage -> SageScheme
+        ThemeMode.VintageAmp -> VintageAmpScheme
+        ThemeMode.StudioConsole -> StudioConsoleScheme
+        ThemeMode.Synthwave -> SynthwaveScheme
+        ThemeMode.PaperScore -> PaperScoreScheme
+        ThemeMode.OledBlack -> OledBlackScheme
+        ThemeMode.HighContrast -> HighContrastScheme
         ThemeMode.Custom -> customScheme(customColors)
     }
+    val colorScheme = when {
+        useDynamic && variantDark -> dynamicDarkColorScheme(context)
+        useDynamic -> dynamicLightColorScheme(context)
+        themeVariant == ThemeVariant.Auto || variantDark == baseDark -> baseScheme
+        else -> adaptScheme(baseScheme, variantDark)
+    }
+    val darkTheme = variantDark
     val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {
@@ -693,15 +910,41 @@ fun SfzTheme(
             controller.isAppearanceLightNavigationBars = !darkTheme
         }
     }
+    val currentDensity = LocalDensity.current
+    val adjustedDensity = Density(
+        density = currentDensity.density * densityScale,
+        fontScale = currentDensity.fontScale * fontScale
+    )
+    val typography = if (fontFamily == FontFamily.Default) {
+        SfzTypography
+    } else {
+        SfzTypography.copy(
+            displayLarge = SfzTypography.displayLarge.copy(fontFamily = fontFamily),
+            displayMedium = SfzTypography.displayMedium.copy(fontFamily = fontFamily),
+            displaySmall = SfzTypography.displaySmall.copy(fontFamily = fontFamily),
+            headlineLarge = SfzTypography.headlineLarge.copy(fontFamily = fontFamily),
+            headlineMedium = SfzTypography.headlineMedium.copy(fontFamily = fontFamily),
+            headlineSmall = SfzTypography.headlineSmall.copy(fontFamily = fontFamily),
+            titleLarge = SfzTypography.titleLarge.copy(fontFamily = fontFamily),
+            titleMedium = SfzTypography.titleMedium.copy(fontFamily = fontFamily),
+            titleSmall = SfzTypography.titleSmall.copy(fontFamily = fontFamily),
+            bodyLarge = SfzTypography.bodyLarge.copy(fontFamily = fontFamily),
+            bodyMedium = SfzTypography.bodyMedium.copy(fontFamily = fontFamily),
+            bodySmall = SfzTypography.bodySmall.copy(fontFamily = fontFamily),
+            labelLarge = SfzTypography.labelLarge.copy(fontFamily = fontFamily),
+            labelMedium = SfzTypography.labelMedium.copy(fontFamily = fontFamily),
+            labelSmall = SfzTypography.labelSmall.copy(fontFamily = fontFamily)
+        )
+    }
     MaterialTheme(
         colorScheme = colorScheme,
-        typography = SfzTypography,
+        typography = typography,
         shapes = SfzShapes
     ) {
-        // MaterialTheme does not install a default content color by itself.
-        // Without this, Text composables that do not set an explicit color
-        // fall back to black, which is invisible in dark mode.
-        CompositionLocalProvider(LocalContentColor provides colorScheme.onBackground) {
+        CompositionLocalProvider(
+            LocalContentColor provides colorScheme.onBackground,
+            LocalDensity provides adjustedDensity
+        ) {
             content()
         }
     }

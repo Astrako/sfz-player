@@ -42,9 +42,11 @@ import com.astrako.sfzplayer.recording.MidiFileParser
 import com.astrako.sfzplayer.recording.MidiPlaybackEvent
 import com.astrako.sfzplayer.recording.RecordingFile
 import com.astrako.sfzplayer.recording.RecordingStore
+import com.astrako.sfzplayer.settings.CustomThemeColors
 import com.astrako.sfzplayer.settings.InstrumentProfile
 import com.astrako.sfzplayer.settings.MetronomeSound
 import com.astrako.sfzplayer.settings.MidiMapping
+import com.astrako.sfzplayer.settings.SavedTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -181,6 +183,7 @@ class PlayerViewModel(application: Application) :
 
     val instruments: StateFlow<List<InstrumentEntry>> = container.instruments.entries
     val presets: StateFlow<List<Preset>> = container.presets.presets
+    val savedThemes: StateFlow<List<SavedTheme>> = container.themes.themes
 
     private val _effects = MutableStateFlow(container.settings.loadEffects())
     val effects: StateFlow<EffectsState> = _effects.asStateFlow()
@@ -2061,6 +2064,105 @@ class PlayerViewModel(application: Application) :
 
     fun setCustomTheme(colors: com.astrako.sfzplayer.settings.CustomThemeColors) {
         container.settings.update { it.copy(customTheme = colors) }
+    }
+
+    fun saveCustomTheme(name: String, colors: CustomThemeColors) {
+        val theme = container.themes.save(name, colors)
+        container.settings.update {
+            it.copy(theme = com.astrako.sfzplayer.settings.ThemeMode.Custom, customTheme = theme.colors)
+        }
+        messageChannel.trySend(context.getString(R.string.settings_theme_saved, theme.name))
+    }
+
+    fun applySavedTheme(theme: SavedTheme) {
+        container.settings.update {
+            it.copy(
+                theme = com.astrako.sfzplayer.settings.ThemeMode.Custom,
+                customTheme = theme.colors
+            )
+        }
+    }
+
+    fun deleteSavedTheme(theme: SavedTheme) {
+        container.themes.delete(theme)
+        messageChannel.trySend(context.getString(R.string.settings_theme_deleted))
+    }
+
+    fun exportThemes(uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val exported = runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { output ->
+                    output.write(container.themes.exportJson().toByteArray(Charsets.UTF_8))
+                } != null
+            }.getOrDefault(false)
+            messageChannel.trySend(
+                context.getString(
+                    if (exported) R.string.settings_themes_exported
+                    else R.string.settings_themes_export_failed
+                )
+            )
+        }
+    }
+
+    fun importThemes(uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val raw = runCatching {
+                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+            }.getOrNull()
+            val imported = raw?.let { container.themes.importJson(it) } ?: 0
+            messageChannel.trySend(
+                context.getString(
+                    if (imported > 0) R.string.settings_themes_imported
+                    else R.string.settings_themes_import_failed
+                )
+            )
+        }
+    }
+
+    fun setThemeVariant(variant: com.astrako.sfzplayer.settings.ThemeVariant) {
+        container.settings.update { it.copy(themeVariant = variant) }
+    }
+
+    fun setDynamicColor(enabled: Boolean) {
+        container.settings.update { it.copy(dynamicColor = enabled) }
+    }
+
+    fun setUiMode(mode: com.astrako.sfzplayer.settings.UiMode) {
+        container.settings.update { it.copy(uiMode = mode) }
+    }
+
+    fun setUiFontScale(scale: Float) {
+        container.settings.update { it.copy(uiFontScale = scale.coerceIn(0.8f, 1.4f)) }
+    }
+
+    fun setUiFontFamily(family: com.astrako.sfzplayer.settings.UiFontFamily) {
+        container.settings.update { it.copy(uiFontFamily = family) }
+    }
+
+    fun setUiDensity(density: com.astrako.sfzplayer.settings.UiDensity) {
+        container.settings.update { it.copy(uiDensity = density) }
+    }
+
+    fun setKeyboardSkin(skin: com.astrako.sfzplayer.settings.KeyboardSkin) {
+        container.settings.update { it.copy(keyboardSkin = skin) }
+    }
+
+    fun setKeyboardFull88(enabled: Boolean) {
+        container.settings.update { it.copy(keyboardFull88 = enabled) }
+    }
+
+    fun setKeyboardNoteLabels(enabled: Boolean) {
+        container.settings.update { it.copy(keyboardNoteLabels = enabled) }
+    }
+
+    fun setDashboardCards(cards: List<String>) {
+        container.settings.update {
+            it.copy(
+                dashboardCards = cards.distinct().ifEmpty {
+                    com.astrako.sfzplayer.settings.DefaultDashboardCards
+                }
+            )
+        }
     }
 
     fun setKeyboardHeight(dp: Int) {

@@ -39,6 +39,7 @@ enum class VelocityCurve {
 
 enum class ThemeMode {
     System,
+    MaterialYou,
     Dark,
     Light,
     Midnight,
@@ -52,8 +53,47 @@ enum class ThemeMode {
     Twilight,
     Blossom,
     Sage,
+    VintageAmp,
+    StudioConsole,
+    Synthwave,
+    PaperScore,
+    OledBlack,
+    HighContrast,
     Custom
 }
+
+enum class ThemeVariant {
+    Auto,
+    Light,
+    Dark
+}
+
+enum class UiMode {
+    Studio,
+    Live
+}
+
+enum class UiDensity {
+    Compact,
+    Comfortable,
+    Spacious
+}
+
+enum class KeyboardSkin {
+    Classic,
+    Ivory,
+    Wood,
+    Neon,
+    Minimal
+}
+
+enum class UiFontFamily {
+    Sans,
+    Serif,
+    Mono
+}
+
+val DefaultDashboardCards = listOf("instrument", "signal", "quick_effects", "master")
 
 enum class MetronomeSound(val nativeIndex: Int) {
     Click(0),
@@ -103,6 +143,16 @@ data class AppSettings(
     val keepScreenOn: Boolean = true,
     val backgroundAudio: Boolean = true,
     val theme: ThemeMode = ThemeMode.System,
+    val themeVariant: ThemeVariant = ThemeVariant.Auto,
+    val dynamicColor: Boolean = false,
+    val uiMode: UiMode = UiMode.Studio,
+    val uiFontScale: Float = 1.0f,
+    val uiFontFamily: UiFontFamily = UiFontFamily.Sans,
+    val uiDensity: UiDensity = UiDensity.Comfortable,
+    val keyboardSkin: KeyboardSkin = KeyboardSkin.Classic,
+    val keyboardFull88: Boolean = false,
+    val keyboardNoteLabels: Boolean = true,
+    val dashboardCards: List<String> = DefaultDashboardCards,
     val lastInstrumentId: String? = null,
     val metronomeBpm: Int = 120,
     val metronomeBeatsPerBar: Int = 4,
@@ -158,6 +208,35 @@ class SettingsRepository(context: Context) {
         theme = runCatching {
             ThemeMode.valueOf(prefs.getString(KEY_THEME, ThemeMode.System.name)!!)
         }.getOrDefault(ThemeMode.System),
+        themeVariant = runCatching {
+            ThemeVariant.valueOf(
+                prefs.getString(KEY_THEME_VARIANT, ThemeVariant.Auto.name)!!
+            )
+        }.getOrDefault(ThemeVariant.Auto),
+        dynamicColor = prefs.getBoolean(KEY_DYNAMIC_COLOR, false),
+        uiMode = runCatching {
+            UiMode.valueOf(prefs.getString(KEY_UI_MODE, UiMode.Studio.name)!!)
+        }.getOrDefault(UiMode.Studio),
+        uiFontScale = prefs.getFloat(KEY_UI_FONT_SCALE, 1f).coerceIn(0.8f, 1.4f),
+        uiFontFamily = runCatching {
+            UiFontFamily.valueOf(
+                prefs.getString(KEY_UI_FONT_FAMILY, UiFontFamily.Sans.name)!!
+            )
+        }.getOrDefault(UiFontFamily.Sans),
+        uiDensity = runCatching {
+            UiDensity.valueOf(
+                prefs.getString(KEY_UI_DENSITY, UiDensity.Comfortable.name)!!
+            )
+        }.getOrDefault(UiDensity.Comfortable),
+        keyboardSkin = runCatching {
+            KeyboardSkin.valueOf(
+                prefs.getString(KEY_KEYBOARD_SKIN, KeyboardSkin.Classic.name)!!
+            )
+        }.getOrDefault(KeyboardSkin.Classic),
+        keyboardFull88 = prefs.getBoolean(KEY_KEYBOARD_FULL_88, false),
+        keyboardNoteLabels = prefs.getBoolean(KEY_KEYBOARD_NOTE_LABELS, true),
+        dashboardCards = parseStringList(prefs.getString(KEY_DASHBOARD_CARDS, null))
+            .ifEmpty { DefaultDashboardCards },
         lastInstrumentId = prefs.getString(KEY_LAST_INSTRUMENT, null),
         metronomeBpm = prefs.getInt(KEY_METRONOME_BPM, 120).coerceIn(30, 300),
         metronomeBeatsPerBar = prefs.getInt(KEY_METRONOME_BEATS, 4).coerceIn(1, 16),
@@ -216,6 +295,16 @@ class SettingsRepository(context: Context) {
             .putBoolean(KEY_KEEP_SCREEN_ON, updated.keepScreenOn)
             .putBoolean(KEY_BACKGROUND_AUDIO, updated.backgroundAudio)
             .putString(KEY_THEME, updated.theme.name)
+            .putString(KEY_THEME_VARIANT, updated.themeVariant.name)
+            .putBoolean(KEY_DYNAMIC_COLOR, updated.dynamicColor)
+            .putString(KEY_UI_MODE, updated.uiMode.name)
+            .putFloat(KEY_UI_FONT_SCALE, updated.uiFontScale)
+            .putString(KEY_UI_FONT_FAMILY, updated.uiFontFamily.name)
+            .putString(KEY_UI_DENSITY, updated.uiDensity.name)
+            .putString(KEY_KEYBOARD_SKIN, updated.keyboardSkin.name)
+            .putBoolean(KEY_KEYBOARD_FULL_88, updated.keyboardFull88)
+            .putBoolean(KEY_KEYBOARD_NOTE_LABELS, updated.keyboardNoteLabels)
+            .putString(KEY_DASHBOARD_CARDS, stringListJson(updated.dashboardCards))
             .putString(KEY_LAST_INSTRUMENT, updated.lastInstrumentId)
             .putInt(KEY_METRONOME_BPM, updated.metronomeBpm)
             .putInt(KEY_METRONOME_BEATS, updated.metronomeBeatsPerBar)
@@ -363,6 +452,16 @@ class SettingsRepository(context: Context) {
         private const val KEY_KEEP_SCREEN_ON = "keep_screen_on"
         private const val KEY_BACKGROUND_AUDIO = "background_audio"
         private const val KEY_THEME = "theme"
+        private const val KEY_THEME_VARIANT = "theme_variant"
+        private const val KEY_DYNAMIC_COLOR = "dynamic_color"
+        private const val KEY_UI_MODE = "ui_mode"
+        private const val KEY_UI_FONT_SCALE = "ui_font_scale"
+        private const val KEY_UI_FONT_FAMILY = "ui_font_family"
+        private const val KEY_UI_DENSITY = "ui_density"
+        private const val KEY_KEYBOARD_SKIN = "keyboard_skin"
+        private const val KEY_KEYBOARD_FULL_88 = "keyboard_full_88"
+        private const val KEY_KEYBOARD_NOTE_LABELS = "keyboard_note_labels"
+        private const val KEY_DASHBOARD_CARDS = "dashboard_cards"
         private const val KEY_LAST_INSTRUMENT = "last_instrument"
         private const val KEY_EFFECTS = "current_effects"
         private const val KEY_METRONOME_BPM = "metronome_bpm"

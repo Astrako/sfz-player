@@ -4,13 +4,13 @@ Android sampler for **SFZ** and **SoundFont2 (SF2)** instruments, built with a n
 
 ## Deliverable
 
-- Signed release APK: [`dist/sfz-player-1.6.0.apk`](dist/sfz-player-1.6.0.apk)
-- SHA-256: [`dist/sfz-player-1.6.0.apk.sha256`](dist/sfz-player-1.6.0.apk.sha256)
+- Signed release APK: [`dist/sfz-player-1.7.0.apk`](dist/sfz-player-1.7.0.apk)
+- SHA-256: [`dist/sfz-player-1.7.0.apk.sha256`](dist/sfz-player-1.7.0.apk.sha256)
 - Signature report: [`dist/APK-SIGNATURE.txt`](dist/APK-SIGNATURE.txt)
 - APK metadata: [`dist/APK-INFO.txt`](dist/APK-INFO.txt)
 - Full documentation: [`dist/README.md`](dist/README.md)
 
-Package: `com.astrako.sfzplayer` · version 1.6.0 · minSdk 26 · targetSdk 35.
+Package: `com.astrako.sfzplayer` · version 1.7.0 · minSdk 26 · targetSdk 35.
 
 ## Highlights
 
@@ -32,8 +32,10 @@ Package: `com.astrako.sfzplayer` · version 1.6.0 · minSdk 26 · targetSdk 35.
 - Optional maximum recording duration, accessible knobs/faders with TalkBack actions and haptic feedback.
 - Optional WAV + MIDI recorder with storage-location picker (app storage or any SAF folder), recording browser, sharing and deletion.
 - In-app MIDI playback using the loaded instrument, plus audio playback through the device's default media player.
-- Resizable on-screen keyboard, seven MIDI velocity curves and user-defined accent/background/surface colors.
-- Multiple themes: System, Light, Dark, Midnight, Nord, Sunset, Ocean, Forest, Neon, Sepia, Ember, Twilight, Blossom, Sage and Custom.
+- Resizable on-screen keyboard with Classic, Ivory, Wood, Neon and Minimal skins, optional 88-key scrolling mode, note labels, seven MIDI velocity curves and user-defined accent/background/surface colors.
+- **UI 2.0:** Studio and Live modes, configurable Perform dashboard, compact/comfortable/spacious density, adjustable font size and Sans/Serif/Mono typography, TalkBack and haptics.
+- 22 theme options including **Material You**, light/dark variants, OLED Black, High Contrast, Vintage Amp, Studio Console, Synthwave and Paper Score.
+- Saved custom themes with live preview and JSON import/export.
 - Multi-touch keyboard with haptic key feedback, effects chain, effect presets.
 - Foreground service + partial wake lock keeps audio/MIDI running with the screen off.
 - Adaptive portrait/landscape Compose UI in English and Spanish.

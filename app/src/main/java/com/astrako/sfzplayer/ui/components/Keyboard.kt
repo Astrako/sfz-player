@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,10 +20,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.Icon
@@ -34,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,15 +61,42 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.astrako.sfzplayer.R
+import com.astrako.sfzplayer.settings.KeyboardSkin
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-private val WhiteKeyTop = Color(0xFFF4F5F6)
-private val WhiteKeyBottom = Color(0xFFD9DEE4)
-private val WhiteKeyEdge = Color(0xFFB8C0C9)
-private val BlackKeyTop = Color(0xFF171C24)
-private val BlackKeyBottom = Color(0xFF090C11)
-private val KeyboardBed = Color(0xFF06080C)
-private val KeyLabel = Color(0xFF7D8794)
+private data class KeyboardColors(
+    val whiteTop: Color,
+    val whiteBottom: Color,
+    val whiteEdge: Color,
+    val blackTop: Color,
+    val blackBottom: Color,
+    val bed: Color,
+    val label: Color
+)
+
+private fun keyboardColors(skin: KeyboardSkin): KeyboardColors = when (skin) {
+    KeyboardSkin.Classic -> KeyboardColors(
+        Color(0xFFF4F5F6), Color(0xFFD9DEE4), Color(0xFFB8C0C9),
+        Color(0xFF171C24), Color(0xFF090C11), Color(0xFF06080C), Color(0xFF7D8794)
+    )
+    KeyboardSkin.Ivory -> KeyboardColors(
+        Color(0xFFFFFDF4), Color(0xFFE8DFC8), Color(0xFFC8B99A),
+        Color(0xFF2B2520), Color(0xFF120F0C), Color(0xFF1B1510), Color(0xFF8B7B62)
+    )
+    KeyboardSkin.Wood -> KeyboardColors(
+        Color(0xFFE7C99B), Color(0xFFB98A56), Color(0xFF8B5E34),
+        Color(0xFF2C1C10), Color(0xFF110A05), Color(0xFF1A0F08), Color(0xFF5C3A1E)
+    )
+    KeyboardSkin.Neon -> KeyboardColors(
+        Color(0xFF1C2436), Color(0xFF0E1422), Color(0xFF5CE1FF),
+        Color(0xFF05070C), Color(0xFF000000), Color(0xFF05070C), Color(0xFF5CE1FF)
+    )
+    KeyboardSkin.Minimal -> KeyboardColors(
+        Color(0xFFF2F3F4), Color(0xFFE2E4E6), Color(0xFFC8CCD0),
+        Color(0xFF2B2F33), Color(0xFF1B1E21), Color(0xFF111315), Color(0xFF8A9096)
+    )
+}
 
 private data class PianoKey(
     val note: Int,
@@ -88,10 +120,15 @@ fun KeyboardDock(
     modifier: Modifier = Modifier,
     keyboardHeightDp: Int = 0,
     compact: Boolean = false,
-    wide: Boolean = false
+    wide: Boolean = false,
+    skin: KeyboardSkin = KeyboardSkin.Classic,
+    full88: Boolean = false,
+    noteLabels: Boolean = true
 ) {
     val accent = MaterialTheme.colorScheme.primary
     val density = LocalDensity.current
+    val fullKeyboardScroll = rememberScrollState()
+    val coroutineScope = rememberCoroutineScope()
     val keyHeight = if (keyboardHeightDp <= 0) {
         if (compact) 118 else 158
     } else {
@@ -128,35 +165,79 @@ fun KeyboardDock(
                 )
             }
             Spacer(Modifier.width(2.dp))
-            Text(
-                text = stringResource(R.string.keyboard_octave, octave),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.width(4.dp))
-            IconButton(
-                onClick = { onOctaveChange(-1) },
-                modifier = Modifier.size(30.dp),
-                enabled = octave > 0
-            ) {
-                Icon(
-                    Icons.Rounded.Remove,
-                    contentDescription = stringResource(R.string.keyboard_octave_down),
-                    modifier = Modifier.size(17.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+            if (full88) {
+                Text(
+                    text = stringResource(R.string.keyboard_full_88_short),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-            }
-            IconButton(
-                onClick = { onOctaveChange(1) },
-                modifier = Modifier.size(30.dp),
-                enabled = octave < 7
-            ) {
-                Icon(
-                    Icons.Rounded.Add,
-                    contentDescription = stringResource(R.string.keyboard_octave_up),
-                    modifier = Modifier.size(17.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                Spacer(Modifier.width(4.dp))
+                IconButton(
+                    onClick = {
+                        coroutineScope.launch {
+                            fullKeyboardScroll.animateScrollTo(
+                                (fullKeyboardScroll.value - 600).coerceAtLeast(0)
+                            )
+                        }
+                    },
+                    modifier = Modifier.size(30.dp)
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                        contentDescription = stringResource(R.string.keyboard_scroll_left),
+                        modifier = Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(
+                    onClick = {
+                        coroutineScope.launch {
+                            fullKeyboardScroll.animateScrollTo(
+                                (fullKeyboardScroll.value + 600)
+                                    .coerceAtMost(fullKeyboardScroll.maxValue)
+                            )
+                        }
+                    },
+                    modifier = Modifier.size(30.dp)
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = stringResource(R.string.keyboard_scroll_right),
+                        modifier = Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            } else {
+                Text(
+                    text = stringResource(R.string.keyboard_octave, octave),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                Spacer(Modifier.width(4.dp))
+                IconButton(
+                    onClick = { onOctaveChange(-1) },
+                    modifier = Modifier.size(30.dp),
+                    enabled = octave > 0
+                ) {
+                    Icon(
+                        Icons.Rounded.Remove,
+                        contentDescription = stringResource(R.string.keyboard_octave_down),
+                        modifier = Modifier.size(17.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(
+                    onClick = { onOctaveChange(1) },
+                    modifier = Modifier.size(30.dp),
+                    enabled = octave < 7
+                ) {
+                    Icon(
+                        Icons.Rounded.Add,
+                        contentDescription = stringResource(R.string.keyboard_octave_up),
+                        modifier = Modifier.size(17.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
             Spacer(Modifier.weight(1f))
             Surface(
@@ -204,18 +285,44 @@ fun KeyboardDock(
                         )
                 )
             }
-            PianoKeys(
-                octave = octave,
-                touchVelocity = touchVelocity,
-                externalActiveNotes = externalActiveNotes,
-                onNoteOn = onNoteOn,
-                onNoteOff = onNoteOff,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(keyHeight.dp)
-                    .padding(start = 4.dp, end = 4.dp, bottom = 4.dp),
-                wide = wide
-            )
+            if (full88) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(fullKeyboardScroll)
+                ) {
+                    PianoKeys(
+                        octave = octave,
+                        touchVelocity = touchVelocity,
+                        externalActiveNotes = externalActiveNotes,
+                        onNoteOn = onNoteOn,
+                        onNoteOff = onNoteOff,
+                        modifier = Modifier
+                            .width(1976.dp)
+                            .height(keyHeight.dp)
+                            .padding(start = 4.dp, end = 4.dp, bottom = 4.dp),
+                        wide = true,
+                        skin = skin,
+                        full88 = true,
+                        noteLabels = noteLabels
+                    )
+                }
+            } else {
+                PianoKeys(
+                    octave = octave,
+                    touchVelocity = touchVelocity,
+                    externalActiveNotes = externalActiveNotes,
+                    onNoteOn = onNoteOn,
+                    onNoteOff = onNoteOff,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(keyHeight.dp)
+                        .padding(start = 4.dp, end = 4.dp, bottom = 4.dp),
+                    wide = wide,
+                    skin = skin,
+                    noteLabels = noteLabels
+                )
+            }
         } else {
             Spacer(Modifier.height(4.dp))
         }
@@ -230,11 +337,15 @@ private fun PianoKeys(
     onNoteOn: (Int, Int) -> Unit,
     onNoteOff: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    wide: Boolean = false
+    wide: Boolean = false,
+    skin: KeyboardSkin = KeyboardSkin.Classic,
+    full88: Boolean = false,
+    noteLabels: Boolean = true
 ) {
-    val baseNote = (octave + 1) * 12
-    val whiteCount = if (wide) 21 else 14
+    val baseNote = if (full88) 21 else (octave + 1) * 12
+    val whiteCount = if (full88) 52 else if (wide) 21 else 14
     val accent = MaterialTheme.colorScheme.primary
+    val colors = keyboardColors(skin)
     val activeNotes = remember { mutableStateMapOf<Int, Int>() }
     val haptics = LocalHapticFeedback.current
     val currentTouchVelocity by rememberUpdatedState(touchVelocity)
@@ -246,7 +357,7 @@ private fun PianoKeys(
             textAlign = Paint.Align.CENTER
         }
     }
-    val labelColor = KeyLabel
+    val labelColor = colors.label
 
     fun press(key: PianoKey, position: Offset, height: Float) {
         val existing = activeNotes[key.note] ?: 0
@@ -328,7 +439,7 @@ private fun PianoKeys(
         val keys = layoutKeys(size.width, size.height, baseNote, whiteCount)
         val whiteWidth = size.width / whiteCount
         val corner = CornerRadius(4.dp.toPx(), 4.dp.toPx())
-        drawRoundRect(color = KeyboardBed, cornerRadius = CornerRadius(12.dp.toPx(), 12.dp.toPx()))
+        drawRoundRect(color = colors.bed, cornerRadius = CornerRadius(12.dp.toPx(), 12.dp.toPx()))
 
         // White keys first, then black keys on top.
         for (key in keys.filterNot { it.black }) {
@@ -344,14 +455,14 @@ private fun PianoKeys(
                 brush = if (active) {
                     Brush.verticalGradient(listOf(accent, accent.copy(alpha = 0.72f)))
                 } else {
-                    Brush.verticalGradient(listOf(WhiteKeyTop, WhiteKeyBottom))
+                    Brush.verticalGradient(listOf(colors.whiteTop, colors.whiteBottom))
                 },
                 topLeft = rect.topLeft,
                 size = rect.size,
                 cornerRadius = corner
             )
             drawLine(
-                color = if (active) accent.copy(alpha = 0.9f) else WhiteKeyEdge,
+                color = if (active) accent.copy(alpha = 0.9f) else colors.whiteEdge,
                 start = Offset(rect.left, rect.bottom),
                 end = Offset(rect.right, rect.bottom),
                 strokeWidth = 1.dp.toPx()
@@ -376,7 +487,7 @@ private fun PianoKeys(
                 brush = if (active) {
                     Brush.verticalGradient(listOf(accent, accent.copy(alpha = 0.6f)))
                 } else {
-                    Brush.verticalGradient(listOf(BlackKeyTop, BlackKeyBottom))
+                    Brush.verticalGradient(listOf(colors.blackTop, colors.blackBottom))
                 },
                 topLeft = rect.topLeft,
                 size = rect.size,
@@ -390,21 +501,27 @@ private fun PianoKeys(
             )
         }
 
-        // Octave labels on C keys.
-        labelPaint.color = labelColor.toArgb()
-        labelPaint.textSize = if (whiteWidth > 34.dp.toPx()) 10.sp.toPx() else 8.sp.toPx()
-        for (key in keys.filter { !it.black && it.note % 12 == 0 }) {
-            val label = "C${key.note / 12 - 1}"
-            drawIntoCanvas { canvas ->
-                canvas.nativeCanvas.drawText(
-                    label,
-                    key.rect.center.x,
-                    size.height - 7.dp.toPx(),
-                    labelPaint
-                )
+        if (noteLabels) {
+            labelPaint.color = labelColor.toArgb()
+            labelPaint.textSize = if (whiteWidth > 34.dp.toPx()) 10.sp.toPx() else 7.sp.toPx()
+            for (key in keys.filter { !it.black }) {
+                val label = noteLabel(key.note)
+                drawIntoCanvas { canvas ->
+                    canvas.nativeCanvas.drawText(
+                        label,
+                        key.rect.center.x,
+                        size.height - 7.dp.toPx(),
+                        labelPaint
+                    )
+                }
             }
         }
     }
+}
+
+private fun noteLabel(note: Int): String {
+    val names = arrayOf("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
+    return "${names[note.mod(12)]}${note / 12 - 1}"
 }
 
 private fun layoutKeys(width: Float, height: Float, baseNote: Int, whiteCount: Int): List<PianoKey> {

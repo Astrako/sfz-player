@@ -50,6 +50,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -114,6 +115,15 @@ fun PerformScreen(
     val instrumentCount by viewModel.instruments.collectAsStateWithLifecycle()
     val sf2Presets by viewModel.sf2Presets.collectAsStateWithLifecycle()
     val sf2PresetIndex by viewModel.sf2PresetIndex.collectAsStateWithLifecycle()
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val dashboard = settings.dashboardCards
+    val showInstrument = "instrument" in dashboard
+    val showSignal = "signal" in dashboard
+    val showQuickEffects = "quick_effects" in dashboard
+    val showMaster = "master" in dashboard
+    val showFooter = "footer" in dashboard
+    val hasLeftDashboard = showInstrument || showSignal
+    val hasRightDashboard = showQuickEffects || showMaster || showFooter
 
     var reportWarnings by remember { mutableStateOf<List<String>?>(null) }
     var showPresetDialog by remember { mutableStateOf(false) }
@@ -193,84 +203,135 @@ fun PerformScreen(
                     onOpenLibrary = onOpenLibrary
                 )
             } else if (wideLayout) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1.15f),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                val instrumentCard: @Composable () -> Unit = {
+                    InstrumentCard(
+                        current = content,
+                        status = status,
+                        viewModel = viewModel,
+                        loading = loading,
+                        loadProgress = loadProgress,
+                        onReload = viewModel::reloadCurrent,
+                        onOpenLibrary = onOpenLibrary,
+                        onShowInfo = { showInfoDialog = true },
+                        onShowWarnings = { reportWarnings = content.warnings },
+                        presets = sf2Presets,
+                        selectedPreset = sf2PresetIndex,
+                        onChoosePreset = { showPresetDialog = true }
+                    )
+                }
+                val signalCard: @Composable () -> Unit = {
+                    SignalCard(
+                        viewModel = viewModel,
+                        status = status,
+                        onShowWarnings = { reportWarnings = content.warnings },
+                        warnings = content.warnings.size
+                    )
+                }
+                val quickEffects: @Composable () -> Unit = {
+                    QuickEffectsCard(
+                        effects = effects,
+                        onToggle = viewModel::toggleEffect,
+                        onOpenEffects = onOpenEffects
+                    )
+                }
+                val masterCard: @Composable () -> Unit = {
+                    LiveMasterSection(
+                        viewModel = viewModel,
+                        effects = effects,
+                        onGainChange = { viewModel.setEffectParam(Fx.MasterGain, it) }
+                    )
+                }
+                val footerCard: @Composable () -> Unit = {
+                    FooterHint(instrumentCount = instrumentCount.size, onOpenLibrary = onOpenLibrary)
+                }
+                val cardMap: Map<String, @Composable () -> Unit> = mapOf(
+                    "instrument" to instrumentCard,
+                    "signal" to signalCard,
+                    "quick_effects" to quickEffects,
+                    "master" to masterCard,
+                    "footer" to footerCard
+                )
+                val activeCards = settings.dashboardCards
+                    .distinct()
+                    .mapNotNull { id -> cardMap[id]?.let { id to it } }
+                if (activeCards.size > 1) {
+                    val split = (activeCards.size + 1) / 2
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        InstrumentCard(
-                            current = content,
-                            status = status,
-                            viewModel = viewModel,
-                            loading = loading,
-                            loadProgress = loadProgress,
-                            onReload = viewModel::reloadCurrent,
-                            onOpenLibrary = onOpenLibrary,
-                            onShowInfo = { showInfoDialog = true },
-                            onShowWarnings = { reportWarnings = content.warnings },
-                            presets = sf2Presets,
-                            selectedPreset = sf2PresetIndex,
-                            onChoosePreset = { showPresetDialog = true }
-                        )
-                        SignalCard(
-                            viewModel = viewModel,
-                            status = status,
-                            onShowWarnings = { reportWarnings = content.warnings },
-                            warnings = content.warnings.size
-                        )
+                        Column(
+                            modifier = Modifier.weight(1.15f),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            activeCards.take(split).forEach { (id, card) ->
+                                key(id) { card() }
+                            }
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            activeCards.drop(split).forEach { (id, card) ->
+                                key(id) { card() }
+                            }
+                        }
                     }
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        QuickEffectsCard(
-                            effects = effects,
-                            onToggle = viewModel::toggleEffect,
-                            onOpenEffects = onOpenEffects
-                        )
-                        LiveMasterSection(
-                            viewModel = viewModel,
-                            effects = effects,
-                            onGainChange = { viewModel.setEffectParam(Fx.MasterGain, it) }
-                        )
-                        FooterHint(instrumentCount = instrumentCount.size, onOpenLibrary = onOpenLibrary)
-                    }
+                } else {
+                    activeCards.forEach { (id, card) -> key(id) { card() } }
                 }
             } else {
-                InstrumentCard(
-                    current = content,
-                    status = status,
-                    viewModel = viewModel,
-                    loading = loading,
-                    loadProgress = loadProgress,
-                    onReload = viewModel::reloadCurrent,
-                    onOpenLibrary = onOpenLibrary,
-                    onShowInfo = { showInfoDialog = true },
-                    onShowWarnings = { reportWarnings = content.warnings },
-                    presets = sf2Presets,
-                    selectedPreset = sf2PresetIndex,
-                    onChoosePreset = { showPresetDialog = true }
+                val instrumentCard: @Composable () -> Unit = {
+                    InstrumentCard(
+                        current = content,
+                        status = status,
+                        viewModel = viewModel,
+                        loading = loading,
+                        loadProgress = loadProgress,
+                        onReload = viewModel::reloadCurrent,
+                        onOpenLibrary = onOpenLibrary,
+                        onShowInfo = { showInfoDialog = true },
+                        onShowWarnings = { reportWarnings = content.warnings },
+                        presets = sf2Presets,
+                        selectedPreset = sf2PresetIndex,
+                        onChoosePreset = { showPresetDialog = true }
+                    )
+                }
+                val signalCard: @Composable () -> Unit = {
+                    SignalCard(
+                        viewModel = viewModel,
+                        status = status,
+                        onShowWarnings = { reportWarnings = content.warnings },
+                        warnings = content.warnings.size
+                    )
+                }
+                val quickEffects: @Composable () -> Unit = {
+                    QuickEffectsCard(
+                        effects = effects,
+                        onToggle = viewModel::toggleEffect,
+                        onOpenEffects = onOpenEffects
+                    )
+                }
+                val masterCard: @Composable () -> Unit = {
+                    LiveMasterSection(
+                        viewModel = viewModel,
+                        effects = effects,
+                        onGainChange = { viewModel.setEffectParam(Fx.MasterGain, it) }
+                    )
+                }
+                val footerCard: @Composable () -> Unit = {
+                    FooterHint(instrumentCount = instrumentCount.size, onOpenLibrary = onOpenLibrary)
+                }
+                val cardMap: Map<String, @Composable () -> Unit> = mapOf(
+                    "instrument" to instrumentCard,
+                    "signal" to signalCard,
+                    "quick_effects" to quickEffects,
+                    "master" to masterCard,
+                    "footer" to footerCard
                 )
-                SignalCard(
-                    viewModel = viewModel,
-                    status = status,
-                    onShowWarnings = { reportWarnings = content.warnings },
-                    warnings = content.warnings.size
-                )
-                QuickEffectsCard(
-                    effects = effects,
-                    onToggle = viewModel::toggleEffect,
-                    onOpenEffects = onOpenEffects
-                )
-                LiveMasterSection(
-                    viewModel = viewModel,
-                    effects = effects,
-                    onGainChange = { viewModel.setEffectParam(Fx.MasterGain, it) }
-                )
-                FooterHint(instrumentCount = instrumentCount.size, onOpenLibrary = onOpenLibrary)
+                settings.dashboardCards.distinct().forEach { id ->
+                    cardMap[id]?.let { card -> key(id) { card() } }
+                }
             }
             Spacer(Modifier.height(2.dp))
         }

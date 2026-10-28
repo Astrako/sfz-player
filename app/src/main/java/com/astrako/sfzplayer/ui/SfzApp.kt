@@ -61,12 +61,14 @@ import com.astrako.sfzplayer.R
 import com.astrako.sfzplayer.model.EngineStatus
 import com.astrako.sfzplayer.model.Fx
 import com.astrako.sfzplayer.player.PlayerViewModel
+import com.astrako.sfzplayer.settings.UiMode
 import com.astrako.sfzplayer.ui.components.BrandMark
 import com.astrako.sfzplayer.ui.components.ImportProgressDialog
 import com.astrako.sfzplayer.ui.components.KeyboardDock
 import com.astrako.sfzplayer.ui.components.StatusChip
 import com.astrako.sfzplayer.ui.screens.EffectsScreen
 import com.astrako.sfzplayer.ui.screens.LibraryScreen
+import com.astrako.sfzplayer.ui.screens.LiveScreen
 import com.astrako.sfzplayer.ui.screens.MidiScreen
 import com.astrako.sfzplayer.ui.screens.PerformScreen
 import com.astrako.sfzplayer.ui.screens.PresetsScreen
@@ -164,7 +166,15 @@ fun SfzApp(viewModel: PlayerViewModel) {
                     viewModel = viewModel,
                     onBack = { overlayName = null }
                 )
-                null -> MainShell(
+                null -> if (settings.uiMode == UiMode.Live) {
+                    LiveScreen(
+                        viewModel = viewModel,
+                        onExit = { viewModel.setUiMode(UiMode.Studio) },
+                        onOpenLibrary = ::openLibrary,
+                        onOpenSettings = ::openSettings,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else MainShell(
                     viewModel = viewModel,
                     tab = tab,
                     onTab = { tabName = it.name },
@@ -175,6 +185,9 @@ fun SfzApp(viewModel: PlayerViewModel) {
                     activePresetName = presets.firstOrNull { it.id == activePresetId }?.name,
                     keyboardVisible = keyboardVisible,
                     keyboardHeightDp = settings.keyboardHeightDp,
+                    keyboardSkin = settings.keyboardSkin,
+                    keyboardFull88 = settings.keyboardFull88,
+                    keyboardNoteLabels = settings.keyboardNoteLabels,
                     sustain = sustain,
                     octave = octave,
                     touchVelocity = settings.touchVelocity,
@@ -238,6 +251,9 @@ private fun MainShell(
     activePresetName: String?,
     keyboardVisible: Boolean,
     keyboardHeightDp: Int,
+    keyboardSkin: com.astrako.sfzplayer.settings.KeyboardSkin,
+    keyboardFull88: Boolean,
+    keyboardNoteLabels: Boolean,
     sustain: Boolean,
     octave: Int,
     touchVelocity: Boolean,
@@ -297,7 +313,10 @@ private fun MainShell(
                 onHeightChange = viewModel::setKeyboardHeight,
                 keyboardHeightDp = keyboardHeightDp,
                 compact = compactKeyboard,
-                wide = maxWidth >= 700.dp
+                wide = maxWidth >= 700.dp,
+                skin = keyboardSkin,
+                full88 = keyboardFull88,
+                noteLabels = keyboardNoteLabels
             )
         }
         if (wide) {

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.astrako.sfzplayer.player.PlayerViewModel
 import com.astrako.sfzplayer.ui.SfzApp
@@ -31,9 +32,24 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val settings by viewModel.settings.collectAsStateWithLifecycle()
+            val densityScale = when (settings.uiDensity) {
+                com.astrako.sfzplayer.settings.UiDensity.Compact -> 0.92f
+                com.astrako.sfzplayer.settings.UiDensity.Comfortable -> 1.0f
+                com.astrako.sfzplayer.settings.UiDensity.Spacious -> 1.08f
+            }
+            val fontFamily = when (settings.uiFontFamily) {
+                com.astrako.sfzplayer.settings.UiFontFamily.Sans -> FontFamily.SansSerif
+                com.astrako.sfzplayer.settings.UiFontFamily.Serif -> FontFamily.Serif
+                com.astrako.sfzplayer.settings.UiFontFamily.Mono -> FontFamily.Monospace
+            }
             SfzTheme(
                 themeMode = settings.theme,
-                customColors = settings.customTheme
+                customColors = settings.customTheme,
+                themeVariant = settings.themeVariant,
+                dynamicColor = settings.dynamicColor,
+                fontScale = settings.uiFontScale,
+                densityScale = densityScale,
+                fontFamily = fontFamily
             ) {
                 val context = LocalContext.current
                 DisposableEffect(settings.keepScreenOn) {

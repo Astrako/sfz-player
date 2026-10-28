@@ -1,6 +1,8 @@
 package com.astrako.sfzplayer.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,14 +27,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -43,6 +50,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -68,12 +76,20 @@ import com.astrako.sfzplayer.model.EngineStatus
 import com.astrako.sfzplayer.player.PlayerViewModel
 import com.astrako.sfzplayer.settings.AppSettings
 import com.astrako.sfzplayer.settings.CustomThemeColors
+import com.astrako.sfzplayer.settings.DefaultDashboardCards
+import com.astrako.sfzplayer.settings.KeyboardSkin
+import com.astrako.sfzplayer.settings.SavedTheme
 import com.astrako.sfzplayer.settings.ThemeMode
+import com.astrako.sfzplayer.settings.ThemeVariant
+import com.astrako.sfzplayer.settings.UiDensity
+import com.astrako.sfzplayer.settings.UiFontFamily
+import com.astrako.sfzplayer.settings.UiMode
 import com.astrako.sfzplayer.ui.components.CardHeader
 import com.astrako.sfzplayer.ui.components.ConfirmDialog
 import com.astrako.sfzplayer.ui.components.DotDivider
 import com.astrako.sfzplayer.ui.components.InstrumentInfoDialog
 import com.astrako.sfzplayer.ui.components.LoadReportDialog
+import com.astrako.sfzplayer.ui.components.NameDialog
 import com.astrako.sfzplayer.ui.components.PillSelector
 import com.astrako.sfzplayer.ui.components.SfzCard
 import com.astrako.sfzplayer.ui.components.StatusChip
@@ -93,9 +109,18 @@ fun SettingsScreen(
     val secondary by viewModel.secondaryEntry.collectAsStateWithLifecycle()
     val instruments by viewModel.instruments.collectAsStateWithLifecycle()
     val audioCapabilities by viewModel.audioCapabilities.collectAsStateWithLifecycle()
+    val savedThemes by viewModel.savedThemes.collectAsStateWithLifecycle()
     var resetDialog by remember { mutableStateOf(false) }
     var reportDialog by remember { mutableStateOf(false) }
     var showSecondaryPicker by remember { mutableStateOf(false) }
+    var saveThemeDialog by remember { mutableStateOf(false) }
+    var themeToDelete by remember { mutableStateOf<SavedTheme?>(null) }
+    val importThemes = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri -> uri?.let(viewModel::importThemes) }
+    val exportThemes = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri -> uri?.let(viewModel::exportThemes) }
 
     if (resetDialog) {
         ConfirmDialog(
@@ -134,6 +159,33 @@ fun SettingsScreen(
                 showSecondaryPicker = false
             },
             onDismiss = { showSecondaryPicker = false }
+        )
+    }
+    if (saveThemeDialog) {
+        NameDialog(
+            title = stringResource(R.string.settings_theme_save),
+            label = stringResource(R.string.settings_theme_name),
+            placeholder = stringResource(R.string.settings_theme_name),
+            initialValue = "",
+            confirmLabel = stringResource(R.string.action_save),
+            onConfirm = {
+                viewModel.saveCustomTheme(it, settings.customTheme)
+                saveThemeDialog = false
+            },
+            onDismiss = { saveThemeDialog = false }
+        )
+    }
+    themeToDelete?.let { theme ->
+        ConfirmDialog(
+            title = stringResource(R.string.settings_theme_delete),
+            body = theme.name,
+            confirmLabel = stringResource(R.string.action_delete),
+            destructive = true,
+            onConfirm = {
+                viewModel.deleteSavedTheme(theme)
+                themeToDelete = null
+            },
+            onDismiss = { themeToDelete = null }
         )
     }
 
@@ -196,9 +248,34 @@ fun SettingsScreen(
             )
             AppearanceCard(
                 settings = settings,
+                savedThemes = savedThemes,
                 onTheme = viewModel::setTheme,
+                onThemeVariant = viewModel::setThemeVariant,
+                onDynamicColor = viewModel::setDynamicColor,
                 onCustomTheme = viewModel::setCustomTheme,
+                onSaveTheme = { saveThemeDialog = true },
+                onApplyTheme = viewModel::applySavedTheme,
+                onDeleteTheme = { themeToDelete = it },
+                onImportThemes = { importThemes.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                onExportThemes = { exportThemes.launch("sfz-player-themes.json") },
                 onKeepScreenOn = viewModel::setKeepScreenOn
+            )
+            InterfaceCard(
+                settings = settings,
+                onUiMode = viewModel::setUiMode,
+                onDensity = viewModel::setUiDensity,
+                onFontScale = viewModel::setUiFontScale,
+                onFontFamily = viewModel::setUiFontFamily
+            )
+            KeyboardSettingsCard(
+                settings = settings,
+                onSkin = viewModel::setKeyboardSkin,
+                onFull88 = viewModel::setKeyboardFull88,
+                onNoteLabels = viewModel::setKeyboardNoteLabels
+            )
+            DashboardSettingsCard(
+                settings = settings,
+                onCards = viewModel::setDashboardCards
             )
             SfzCard {
                 CardHeader(
@@ -731,8 +808,16 @@ private fun PerformanceCard(
 @Composable
 private fun AppearanceCard(
     settings: AppSettings,
+    savedThemes: List<SavedTheme>,
     onTheme: (ThemeMode) -> Unit,
+    onThemeVariant: (ThemeVariant) -> Unit,
+    onDynamicColor: (Boolean) -> Unit,
     onCustomTheme: (CustomThemeColors) -> Unit,
+    onSaveTheme: () -> Unit,
+    onApplyTheme: (SavedTheme) -> Unit,
+    onDeleteTheme: (SavedTheme) -> Unit,
+    onImportThemes: () -> Unit,
+    onExportThemes: () -> Unit,
     onKeepScreenOn: (Boolean) -> Unit
 ) {
     SfzCard {
@@ -758,12 +843,99 @@ private fun AppearanceCard(
             selected = settings.theme,
             onSelected = onTheme
         )
+        Spacer(Modifier.height(14.dp))
+        Text(
+            text = stringResource(R.string.settings_theme_variant),
+            style = MaterialTheme.typography.titleSmall
+        )
+        Spacer(Modifier.height(6.dp))
+        PillSelector(
+            options = listOf(
+                stringResource(R.string.settings_theme_variant_auto),
+                stringResource(R.string.settings_theme_variant_light),
+                stringResource(R.string.settings_theme_variant_dark)
+            ),
+            selectedIndex = settings.themeVariant.ordinal,
+            onSelected = { onThemeVariant(ThemeVariant.entries[it]) },
+            accent = MaterialTheme.colorScheme.primary
+        )
+        Spacer(Modifier.height(8.dp))
+        ToggleRow(
+            title = stringResource(R.string.settings_dynamic_color),
+            subtitle = stringResource(R.string.settings_dynamic_color_desc),
+            checked = settings.dynamicColor,
+            onCheckedChange = onDynamicColor
+        )
+        Spacer(Modifier.height(10.dp))
+        ThemePreview()
         if (settings.theme == ThemeMode.Custom) {
             Spacer(Modifier.height(14.dp))
             CustomThemeEditor(
                 colors = settings.customTheme,
                 onColors = onCustomTheme
             )
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onSaveTheme) {
+                    Text(stringResource(R.string.settings_theme_save))
+                }
+                OutlinedButton(onClick = onImportThemes) {
+                    Text(stringResource(R.string.settings_theme_import))
+                }
+                OutlinedButton(onClick = onExportThemes) {
+                    Text(stringResource(R.string.settings_theme_export))
+                }
+            }
+        }
+        if (savedThemes.isNotEmpty()) {
+            Spacer(Modifier.height(14.dp))
+            Text(
+                text = stringResource(R.string.settings_theme_saved_themes),
+                style = MaterialTheme.typography.titleSmall
+            )
+            Spacer(Modifier.height(6.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                savedThemes.forEach { theme ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.35f),
+                                RoundedCornerShape(12.dp)
+                            )
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(22.dp)
+                                .background(Color(theme.colors.primary), CircleShape)
+                        )
+                        Spacer(Modifier.width(9.dp))
+                        Text(
+                            text = theme.name,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        TextButton(onClick = { onApplyTheme(theme) }) {
+                            Text(stringResource(R.string.settings_theme_apply))
+                        }
+                        IconButton(
+                            onClick = { onDeleteTheme(theme) },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.Delete,
+                                contentDescription = stringResource(R.string.settings_theme_delete),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
+                    }
+                }
+            }
         }
         Spacer(Modifier.height(12.dp))
         ToggleRow(
@@ -772,6 +944,302 @@ private fun AppearanceCard(
             checked = settings.keepScreenOn,
             onCheckedChange = onKeepScreenOn
         )
+    }
+}
+
+@Composable
+private fun ThemePreview() {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = stringResource(R.string.settings_theme_preview),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.weight(1f))
+                listOf(
+                    MaterialTheme.colorScheme.primary,
+                    MaterialTheme.colorScheme.secondary,
+                    MaterialTheme.colorScheme.tertiary
+                ).forEach { color ->
+                    Box(
+                        modifier = Modifier
+                            .padding(start = 4.dp)
+                            .size(14.dp)
+                            .background(color, CircleShape)
+                    )
+                }
+            }
+            Text(
+                text = "Aa  SFZ Player",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                repeat(9) { index ->
+                    Box(
+                        modifier = Modifier
+                            .height(28.dp)
+                            .weight(if (index == 4) 1.4f else 1f)
+                            .background(
+                                if (index == 4) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHighest
+                                },
+                                RoundedCornerShape(5.dp)
+                            )
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InterfaceCard(
+    settings: AppSettings,
+    onUiMode: (UiMode) -> Unit,
+    onDensity: (UiDensity) -> Unit,
+    onFontScale: (Float) -> Unit,
+    onFontFamily: (UiFontFamily) -> Unit
+) {
+    SfzCard {
+        CardHeader(
+            title = stringResource(R.string.settings_interface),
+            subtitle = stringResource(R.string.settings_ui_mode_desc),
+            icon = {
+                Icon(
+                    Icons.Rounded.Tune,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        )
+        Spacer(Modifier.height(14.dp))
+        Text(
+            text = stringResource(R.string.settings_ui_mode),
+            style = MaterialTheme.typography.titleSmall
+        )
+        Spacer(Modifier.height(6.dp))
+        PillSelector(
+            options = listOf(
+                stringResource(R.string.settings_ui_mode_studio),
+                stringResource(R.string.settings_ui_mode_live)
+            ),
+            selectedIndex = settings.uiMode.ordinal,
+            onSelected = { onUiMode(UiMode.entries[it]) },
+            accent = MaterialTheme.colorScheme.secondary
+        )
+        Spacer(Modifier.height(14.dp))
+        Text(
+            text = stringResource(R.string.settings_ui_density),
+            style = MaterialTheme.typography.titleSmall
+        )
+        Spacer(Modifier.height(6.dp))
+        PillSelector(
+            options = listOf(
+                stringResource(R.string.settings_ui_density_compact),
+                stringResource(R.string.settings_ui_density_comfortable),
+                stringResource(R.string.settings_ui_density_spacious)
+            ),
+            selectedIndex = settings.uiDensity.ordinal,
+            onSelected = { onDensity(UiDensity.entries[it]) },
+            accent = MaterialTheme.colorScheme.secondary
+        )
+        Spacer(Modifier.height(14.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = stringResource(R.string.settings_font_scale),
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.weight(1f)
+            )
+            StatusChip(
+                text = "${(settings.uiFontScale * 100).roundToInt()}%",
+                accent = MaterialTheme.colorScheme.secondary
+            )
+        }
+        Slider(
+            value = settings.uiFontScale,
+            onValueChange = onFontScale,
+            valueRange = 0.8f..1.4f,
+            steps = 5,
+            colors = SliderDefaults.colors(
+                thumbColor = MaterialTheme.colorScheme.secondary,
+                activeTrackColor = MaterialTheme.colorScheme.secondary
+            )
+        )
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = stringResource(R.string.settings_font_family),
+            style = MaterialTheme.typography.titleSmall
+        )
+        Spacer(Modifier.height(6.dp))
+        PillSelector(
+            options = listOf(
+                stringResource(R.string.settings_font_family_sans),
+                stringResource(R.string.settings_font_family_serif),
+                stringResource(R.string.settings_font_family_mono)
+            ),
+            selectedIndex = settings.uiFontFamily.ordinal,
+            onSelected = { onFontFamily(UiFontFamily.entries[it]) },
+            accent = MaterialTheme.colorScheme.secondary
+        )
+    }
+}
+
+@Composable
+private fun KeyboardSettingsCard(
+    settings: AppSettings,
+    onSkin: (KeyboardSkin) -> Unit,
+    onFull88: (Boolean) -> Unit,
+    onNoteLabels: (Boolean) -> Unit
+) {
+    SfzCard {
+        CardHeader(
+            title = stringResource(R.string.settings_keyboard_section),
+            subtitle = stringResource(R.string.keyboard_velocity_desc),
+            icon = {
+                Icon(
+                    Icons.Rounded.MusicNote,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        )
+        Spacer(Modifier.height(14.dp))
+        Text(
+            text = stringResource(R.string.settings_keyboard_skin),
+            style = MaterialTheme.typography.titleSmall
+        )
+        Spacer(Modifier.height(6.dp))
+        PillSelector(
+            options = listOf(
+                stringResource(R.string.settings_keyboard_skin_classic),
+                stringResource(R.string.settings_keyboard_skin_ivory),
+                stringResource(R.string.settings_keyboard_skin_wood),
+                stringResource(R.string.settings_keyboard_skin_neon),
+                stringResource(R.string.settings_keyboard_skin_minimal)
+            ),
+            selectedIndex = settings.keyboardSkin.ordinal,
+            onSelected = { onSkin(KeyboardSkin.entries[it]) },
+            accent = MaterialTheme.colorScheme.primary
+        )
+        ToggleRow(
+            title = stringResource(R.string.settings_keyboard_full_88),
+            subtitle = stringResource(R.string.settings_keyboard_full_88_desc),
+            checked = settings.keyboardFull88,
+            onCheckedChange = onFull88
+        )
+        ToggleRow(
+            title = stringResource(R.string.settings_keyboard_note_labels),
+            subtitle = stringResource(R.string.settings_keyboard_note_labels_desc),
+            checked = settings.keyboardNoteLabels,
+            onCheckedChange = onNoteLabels
+        )
+    }
+}
+
+@Composable
+private fun DashboardSettingsCard(
+    settings: AppSettings,
+    onCards: (List<String>) -> Unit
+) {
+    val labels = mapOf(
+        "instrument" to R.string.settings_dashboard_instrument,
+        "quick_effects" to R.string.settings_dashboard_quick_effects,
+        "master" to R.string.settings_dashboard_master,
+        "signal" to R.string.settings_dashboard_signal,
+        "footer" to R.string.settings_dashboard_footer
+    )
+    val ordered = settings.dashboardCards + DefaultDashboardCards.filterNot {
+        it in settings.dashboardCards
+    }
+    SfzCard {
+        CardHeader(
+            title = stringResource(R.string.settings_dashboard),
+            subtitle = stringResource(R.string.settings_dashboard_desc),
+            icon = {
+                Icon(
+                    Icons.Rounded.GridView,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.tertiary,
+                    modifier = Modifier.size(20.dp)
+                )
+            },
+            trailing = {
+                TextButton(onClick = { onCards(DefaultDashboardCards) }) {
+                    Text(stringResource(R.string.settings_dashboard_reset))
+                }
+            }
+        )
+        Spacer(Modifier.height(10.dp))
+        ordered.forEach { id ->
+            val enabled = id in settings.dashboardCards
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(labels[id] ?: R.string.settings_dashboard),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f)
+                )
+                if (enabled) {
+                    val index = settings.dashboardCards.indexOf(id)
+                    IconButton(
+                        onClick = {
+                            if (index > 0) {
+                                val list = settings.dashboardCards.toMutableList()
+                                val item = list.removeAt(index)
+                                list.add(index - 1, item)
+                                onCards(list)
+                            }
+                        },
+                        enabled = index > 0,
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(Icons.Rounded.KeyboardArrowUp, null, modifier = Modifier.size(18.dp))
+                    }
+                    IconButton(
+                        onClick = {
+                            if (index < settings.dashboardCards.lastIndex) {
+                                val list = settings.dashboardCards.toMutableList()
+                                val item = list.removeAt(index)
+                                list.add(index + 1, item)
+                                onCards(list)
+                            }
+                        },
+                        enabled = index < settings.dashboardCards.lastIndex,
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(Icons.Rounded.KeyboardArrowDown, null, modifier = Modifier.size(18.dp))
+                    }
+                }
+                Switch(
+                    checked = enabled,
+                    onCheckedChange = { checked ->
+                        val list = settings.dashboardCards.toMutableList()
+                        if (checked) list.add(id) else list.remove(id)
+                        onCards(list)
+                    }
+                )
+            }
+        }
     }
 }
 
@@ -1129,6 +1597,7 @@ private fun ThemeChip(
 @Composable
 private fun themeLabel(mode: ThemeMode): String = when (mode) {
     ThemeMode.System -> stringResource(R.string.settings_theme_system)
+    ThemeMode.MaterialYou -> stringResource(R.string.settings_theme_material_you)
     ThemeMode.Dark -> stringResource(R.string.settings_theme_dark)
     ThemeMode.Light -> stringResource(R.string.settings_theme_light)
     ThemeMode.Midnight -> stringResource(R.string.settings_theme_midnight)
@@ -1142,11 +1611,18 @@ private fun themeLabel(mode: ThemeMode): String = when (mode) {
     ThemeMode.Twilight -> stringResource(R.string.settings_theme_twilight)
     ThemeMode.Blossom -> stringResource(R.string.settings_theme_blossom)
     ThemeMode.Sage -> stringResource(R.string.settings_theme_sage)
+    ThemeMode.VintageAmp -> stringResource(R.string.settings_theme_vintage_amp)
+    ThemeMode.StudioConsole -> stringResource(R.string.settings_theme_studio_console)
+    ThemeMode.Synthwave -> stringResource(R.string.settings_theme_synthwave)
+    ThemeMode.PaperScore -> stringResource(R.string.settings_theme_paper_score)
+    ThemeMode.OledBlack -> stringResource(R.string.settings_theme_oled_black)
+    ThemeMode.HighContrast -> stringResource(R.string.settings_theme_high_contrast)
     ThemeMode.Custom -> stringResource(R.string.settings_theme_custom)
 }
 
 private fun themeSwatch(mode: ThemeMode): Color = when (mode) {
     ThemeMode.System -> Color(0xFF7D8794)
+    ThemeMode.MaterialYou -> Color(0xFF6750A4)
     ThemeMode.Dark -> Color(0xFF78E0CB)
     ThemeMode.Light -> Color(0xFF146C5F)
     ThemeMode.Midnight -> Color(0xFF8FCBFF)
@@ -1160,6 +1636,12 @@ private fun themeSwatch(mode: ThemeMode): Color = when (mode) {
     ThemeMode.Twilight -> Color(0xFFB7A6FF)
     ThemeMode.Blossom -> Color(0xFFB2456E)
     ThemeMode.Sage -> Color(0xFF4C6B52)
+    ThemeMode.VintageAmp -> Color(0xFFC97B32)
+    ThemeMode.StudioConsole -> Color(0xFFFF5A5F)
+    ThemeMode.Synthwave -> Color(0xFFFF5FD2)
+    ThemeMode.PaperScore -> Color(0xFF7A2E3A)
+    ThemeMode.OledBlack -> Color(0xFF7DF9FF)
+    ThemeMode.HighContrast -> Color(0xFFFFEB3B)
     ThemeMode.Custom -> Color(0xFF9A8CFF)
 }
 
