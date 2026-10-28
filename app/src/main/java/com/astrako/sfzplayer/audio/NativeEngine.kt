@@ -211,6 +211,15 @@ class NativeEngine {
         for (i in 0 until EffectsState.EQ_BANDS) {
             nativeSetEffect(handle, "eqBand$i", state.eqBand(i))
         }
+        nativeSetEffect(handle, "compressorEnabled", if (state.compressorEnabled) 1f else 0f)
+        nativeSetEffect(handle, "compressorThresholdDb", state.compressorThresholdDb)
+        nativeSetEffect(handle, "compressorRatio", state.compressorRatio)
+        nativeSetEffect(handle, "compressorAttackMs", state.compressorAttackMs)
+        nativeSetEffect(handle, "compressorReleaseMs", state.compressorReleaseMs)
+        nativeSetEffect(handle, "compressorMakeupDb", state.compressorMakeupDb)
+        nativeSetEffect(handle, "limiterEnabled", if (state.limiterEnabled) 1f else 0f)
+        nativeSetEffect(handle, "limiterCeilingDb", state.limiterCeilingDb)
+        nativeSetEffect(handle, "limiterReleaseMs", state.limiterReleaseMs)
         nativeSetMasterGain(handle, state.masterGainDb)
     }
 

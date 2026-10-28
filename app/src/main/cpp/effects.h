@@ -94,6 +94,7 @@ private:
     void processDelay(float* stereo, int frames);
     void processReverb(float* stereo, int frames);
     void processEqualizer(float* stereo, int frames);
+    void processCompressor(float* stereo, int frames);
     void processLimiter(float* stereo, int frames, float masterGain);
 
     double sampleRate_ = 48000.0;
@@ -141,6 +142,14 @@ private:
     std::atomic<float> tremoloRate_{4.5f};
     std::atomic<float> tremoloDepth_{0.5f};
     std::atomic<float> tremoloStereo_{0.6f};
+
+    // Stereo-linked compressor before the output limiter.
+    std::atomic<float> compressorEnabled_{0.0f};
+    std::atomic<float> compressorThresholdDb_{-18.0f};
+    std::atomic<float> compressorRatio_{4.0f};
+    std::atomic<float> compressorAttackMs_{10.0f};
+    std::atomic<float> compressorReleaseMs_{120.0f};
+    std::atomic<float> compressorMakeupDb_{0.0f};
 
     // Ten-band graphic equalizer on the master output.
     std::atomic<float> eqEnabled_{0.0f};
@@ -210,6 +219,13 @@ private:
     float reverbMixSmoothed_ = 0.0f;
     float preDelaySmoothed_ = 0.0f;
 
+    // Output limiter and master gain.
+    std::atomic<float> limiterEnabled_{1.0f};
+    std::atomic<float> limiterCeilingDb_{-0.3f};
+    std::atomic<float> limiterReleaseMs_{120.0f};
+
+    float compressorGain_ = 1.0f;
+    float compressorMakeupSmoothed_ = 1.0f;
     float masterGainSmoothed_ = 1.0f;
     float limiterGain_ = 1.0f;
 };

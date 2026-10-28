@@ -28,6 +28,8 @@ data class Preset(
                 if (effects.delayEnabled) add("Delay")
                 if (effects.reverbEnabled) add("Reverb")
                 if (effects.eqEnabled) add("EQ")
+                if (effects.compressorEnabled) add("Compressor")
+                if (effects.limiterEnabled) add("Limiter")
             }
             return if (names.isEmpty()) "Dry signal" else names.joinToString(" · ")
         }

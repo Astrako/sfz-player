@@ -357,6 +357,8 @@ fun EffectSummary(
         if (effects.delayEnabled) add(stringResource(R.string.effects_delay))
         if (effects.reverbEnabled) add(stringResource(R.string.effects_reverb))
         if (effects.eqEnabled) add(stringResource(R.string.effects_eq))
+        if (effects.compressorEnabled) add(stringResource(R.string.effects_compressor))
+        if (effects.limiterEnabled) add(stringResource(R.string.effects_limiter))
     }
     Text(
         text = if (labels.isEmpty()) fallback else labels.joinToString(" · "),

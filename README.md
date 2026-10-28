@@ -4,13 +4,13 @@ Android sampler for **SFZ** and **SoundFont2 (SF2)** instruments, built with a n
 
 ## Deliverable
 
-- Signed release APK: [`dist/sfz-player-1.2.1.apk`](dist/sfz-player-1.2.1.apk)
-- SHA-256: [`dist/sfz-player-1.2.1.apk.sha256`](dist/sfz-player-1.2.1.apk.sha256)
+- Signed release APK: [`dist/sfz-player-1.3.0.apk`](dist/sfz-player-1.3.0.apk)
+- SHA-256: [`dist/sfz-player-1.3.0.apk.sha256`](dist/sfz-player-1.3.0.apk.sha256)
 - Signature report: [`dist/APK-SIGNATURE.txt`](dist/APK-SIGNATURE.txt)
 - APK metadata: [`dist/APK-INFO.txt`](dist/APK-INFO.txt)
 - Full documentation: [`dist/README.md`](dist/README.md)
 
-Package: `com.astrako.sfzplayer` · version 1.2.1 · minSdk 26 · targetSdk 35.
+Package: `com.astrako.sfzplayer` · version 1.3.0 · minSdk 26 · targetSdk 35.
 
 ## Highlights
 
@@ -25,8 +25,8 @@ Package: `com.astrako.sfzplayer` · version 1.2.1 · minSdk 26 · targetSdk 35.
 - Configurable polyphony from 8 to 128 voices and a low-latency buffer setting with Auto, Minimum (one burst) and 64/128/256-frame options; the minimum mode falls back to Auto if the device reports dropouts.
 - Audio focus with graceful note stopping during calls and interruptions.
 - Per-instrument effects/polyphony/velocity/transpose profiles, 16/24-bit and 32-bit-float WAV recording, optional metronome in the recording, count-in and local diagnostics export.
-- Ten-band master equalizer, configurable resonant low-pass/high-pass/band-pass filter, drive, phaser, tremolo, chorus, delay and reverb, plus effect presets.
-- Configurable metronome with seven sounds (including a mechanical tick-tock), tap tempo, beats per bar, subdivisions and accent.
+- Ten-band master equalizer, stereo-linked compressor, configurable output limiter, resonant low-pass/high-pass/band-pass filter, drive, phaser, tremolo, chorus, delay and reverb, plus effect presets.
+- Configurable metronome with seven sounds (including a mechanical tick-tock), tap tempo, beats per bar, subdivisions and accent; the metronome auto-enabled by recording count-in stops again when the recording ends.
 - Optional WAV + MIDI recorder with storage-location picker (app storage or any SAF folder), recording browser, sharing and deletion.
 - In-app MIDI playback using the loaded instrument, plus audio playback through the device's default media player.
 - Resizable on-screen keyboard, seven MIDI velocity curves and user-defined accent/background/surface colors.

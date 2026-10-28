@@ -21,8 +21,10 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AvTimer
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Compress
 import androidx.compose.material.icons.rounded.FilterAlt
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Waves
 import androidx.compose.material3.Icon
@@ -37,11 +39,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.astrako.sfzplayer.R
+import com.astrako.sfzplayer.model.EffectsState
 import com.astrako.sfzplayer.model.Fx
 import com.astrako.sfzplayer.model.formatDb
 import com.astrako.sfzplayer.model.formatHertz
 import com.astrako.sfzplayer.model.formatMilliseconds
+import com.astrako.sfzplayer.model.formatMillisecondsValue
 import com.astrako.sfzplayer.model.formatPercent
+import com.astrako.sfzplayer.model.formatRatio
 import com.astrako.sfzplayer.player.PlayerViewModel
 import com.astrako.sfzplayer.ui.components.CardHeader
 import com.astrako.sfzplayer.ui.components.EffectParam
@@ -53,10 +58,12 @@ import com.astrako.sfzplayer.ui.components.SfzCard
 import com.astrako.sfzplayer.ui.components.StatusChip
 import com.astrako.sfzplayer.ui.components.ToggleRow
 import com.astrako.sfzplayer.ui.theme.ChorusAccent
+import com.astrako.sfzplayer.ui.theme.CompressorAccent
 import com.astrako.sfzplayer.ui.theme.DelayAccent
 import com.astrako.sfzplayer.ui.theme.DriveAccent
 import com.astrako.sfzplayer.ui.theme.EqAccent
 import com.astrako.sfzplayer.ui.theme.FilterAccent
+import com.astrako.sfzplayer.ui.theme.LimiterAccent
 import com.astrako.sfzplayer.ui.theme.PhaserAccent
 import com.astrako.sfzplayer.ui.theme.ReverbAccent
 import com.astrako.sfzplayer.ui.theme.TremoloAccent
@@ -473,6 +480,42 @@ fun EffectsScreen(
                     viewModel.setEffectParam(Fx.eqBand(index), value)
                 }
             )
+            if (twoColumns) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Box(Modifier.weight(1f)) {
+                        CompressorSection(
+                            effects = effects,
+                            onToggle = { viewModel.toggleEffect(Fx.CompressorEnabled) },
+                            onReset = { viewModel.resetEffect("compressor") },
+                            onParamChange = viewModel::setEffectParam
+                        )
+                    }
+                    Box(Modifier.weight(1f)) {
+                        LimiterSection(
+                            effects = effects,
+                            onToggle = { viewModel.toggleEffect(Fx.LimiterEnabled) },
+                            onReset = { viewModel.resetEffect("limiter") },
+                            onParamChange = viewModel::setEffectParam
+                        )
+                    }
+                }
+            } else {
+                CompressorSection(
+                    effects = effects,
+                    onToggle = { viewModel.toggleEffect(Fx.CompressorEnabled) },
+                    onReset = { viewModel.resetEffect("compressor") },
+                    onParamChange = viewModel::setEffectParam
+                )
+                LimiterSection(
+                    effects = effects,
+                    onToggle = { viewModel.toggleEffect(Fx.LimiterEnabled) },
+                    onReset = { viewModel.resetEffect("limiter") },
+                    onParamChange = viewModel::setEffectParam
+                )
+            }
             MasterSection(
                 effects = effects,
                 meterLeft = telemetry.meterLeft,
@@ -500,7 +543,112 @@ fun EffectsScreen(
 }
 
 @Composable
-private fun EffectsIntro(activeCount: kotlin.Int, effects: com.astrako.sfzplayer.model.EffectsState) {
+private fun CompressorSection(
+    effects: EffectsState,
+    onToggle: () -> Unit,
+    onReset: () -> Unit,
+    onParamChange: (String, Float) -> Unit
+) {
+    EffectSection(
+        title = stringResource(R.string.effects_compressor),
+        subtitle = stringResource(R.string.effects_compressor_desc),
+        accent = CompressorAccent,
+        enabled = effects.compressorEnabled,
+        icon = {
+            Icon(
+                Icons.Rounded.Compress,
+                contentDescription = null,
+                tint = CompressorAccent,
+                modifier = Modifier.size(21.dp)
+            )
+        },
+        params = listOf(
+            EffectParam(
+                stringResource(R.string.param_threshold),
+                effects.compressorThresholdDb,
+                -60f..0f,
+                ::formatDb,
+                Fx.CompressorThreshold
+            ),
+            EffectParam(
+                stringResource(R.string.param_ratio),
+                effects.compressorRatio,
+                1f..20f,
+                ::formatRatio,
+                Fx.CompressorRatio
+            ),
+            EffectParam(
+                stringResource(R.string.param_attack),
+                effects.compressorAttackMs,
+                0.1f..100f,
+                ::formatMillisecondsValue,
+                Fx.CompressorAttack
+            ),
+            EffectParam(
+                stringResource(R.string.param_release),
+                effects.compressorReleaseMs,
+                10f..1000f,
+                ::formatMillisecondsValue,
+                Fx.CompressorRelease
+            ),
+            EffectParam(
+                stringResource(R.string.param_makeup),
+                effects.compressorMakeupDb,
+                0f..24f,
+                ::formatDb,
+                Fx.CompressorMakeup
+            )
+        ),
+        onToggle = onToggle,
+        onReset = onReset,
+        onParamChange = onParamChange
+    )
+}
+
+@Composable
+private fun LimiterSection(
+    effects: EffectsState,
+    onToggle: () -> Unit,
+    onReset: () -> Unit,
+    onParamChange: (String, Float) -> Unit
+) {
+    EffectSection(
+        title = stringResource(R.string.effects_limiter),
+        subtitle = stringResource(R.string.effects_limiter_desc),
+        accent = LimiterAccent,
+        enabled = effects.limiterEnabled,
+        icon = {
+            Icon(
+                Icons.Rounded.Shield,
+                contentDescription = null,
+                tint = LimiterAccent,
+                modifier = Modifier.size(21.dp)
+            )
+        },
+        params = listOf(
+            EffectParam(
+                stringResource(R.string.param_ceiling),
+                effects.limiterCeilingDb,
+                -12f..0f,
+                ::formatDb,
+                Fx.LimiterCeiling
+            ),
+            EffectParam(
+                stringResource(R.string.param_release),
+                effects.limiterReleaseMs,
+                10f..1000f,
+                ::formatMillisecondsValue,
+                Fx.LimiterRelease
+            )
+        ),
+        onToggle = onToggle,
+        onReset = onReset,
+        onParamChange = onParamChange
+    )
+}
+
+@Composable
+private fun EffectsIntro(activeCount: kotlin.Int, effects: EffectsState) {
     val chain = listOf(
         Triple(stringResource(R.string.effects_filter), effects.filterEnabled, FilterAccent),
         Triple(stringResource(R.string.effects_drive), effects.driveEnabled, DriveAccent),
@@ -509,7 +657,9 @@ private fun EffectsIntro(activeCount: kotlin.Int, effects: com.astrako.sfzplayer
         Triple(stringResource(R.string.effects_chorus), effects.chorusEnabled, ChorusAccent),
         Triple(stringResource(R.string.effects_delay), effects.delayEnabled, DelayAccent),
         Triple(stringResource(R.string.effects_reverb), effects.reverbEnabled, ReverbAccent),
-        Triple(stringResource(R.string.effects_eq), effects.eqEnabled, EqAccent)
+        Triple(stringResource(R.string.effects_eq), effects.eqEnabled, EqAccent),
+        Triple(stringResource(R.string.effects_compressor), effects.compressorEnabled, CompressorAccent),
+        Triple(stringResource(R.string.effects_limiter), effects.limiterEnabled, LimiterAccent)
     )
     SfzCard {
         Row(verticalAlignment = Alignment.CenterVertically) {

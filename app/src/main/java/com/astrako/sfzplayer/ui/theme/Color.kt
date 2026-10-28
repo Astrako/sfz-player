@@ -28,6 +28,8 @@ val FilterAccent = Color(0xFF8FD3FF)
 val PhaserAccent = Color(0xFFD8A6FF)
 val TremoloAccent = Color(0xFF8FE3A8)
 val EqAccent = Color(0xFFFFD37A)
+val CompressorAccent = Color(0xFF7DD3FC)
+val LimiterAccent = Color(0xFFFF8FA3)
 
 val MeterGreen = Color(0xFF73E3B1)
 val MeterAmber = Color(0xFFF2C46B)

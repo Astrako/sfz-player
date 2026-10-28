@@ -1,10 +1,14 @@
 #include "audio_config.h"
+#include "common.h"
+#include "effects.h"
 #include "sfz.h"
 
 #include <cassert>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <vector>
 
 namespace {
 
@@ -18,6 +22,68 @@ void testBufferMath() {
     assert(computeBufferTarget(0, 32, 9600) == 64);
     assert(computeBufferTarget(0, 0, 9600) == 0);
     std::cout << "buffer math: ok\n";
+}
+
+void testDynamicsProcessor() {
+    constexpr int sampleRate = 48000;
+    constexpr int frames = sampleRate;
+    std::vector<float> buffer(static_cast<size_t>(frames) * 2);
+
+    auto fill = [&](float amplitude) {
+        for (int i = 0; i < frames; ++i) {
+            const float sample =
+                amplitude * std::sin(2.0f * sfz::kPi * 220.0f * static_cast<float>(i) /
+                                     static_cast<float>(sampleRate));
+            buffer[static_cast<size_t>(i) * 2] = sample;
+            buffer[static_cast<size_t>(i) * 2 + 1] = sample;
+        }
+    };
+    auto processBlocks = [&](sfz::EffectsProcessor& effects) {
+        constexpr int block = 256;
+        for (int offset = 0; offset < frames; offset += block) {
+            const int count = std::min(block, frames - offset);
+            effects.process(buffer.data() + static_cast<size_t>(offset) * 2, count, 1.0f);
+        }
+    };
+    auto lastQuarterPeak = [&]() {
+        float peak = 0.0f;
+        for (int i = frames * 3 / 4; i < frames; ++i) {
+            peak = std::max(peak, std::fabs(buffer[static_cast<size_t>(i) * 2]));
+            peak = std::max(peak, std::fabs(buffer[static_cast<size_t>(i) * 2 + 1]));
+        }
+        return peak;
+    };
+
+    sfz::EffectsProcessor compressor;
+    compressor.prepare(sampleRate);
+    compressor.setParam("reverbEnabled", 0.0f);
+    compressor.setParam("compressorEnabled", 1.0f);
+    compressor.setParam("compressorThresholdDb", -30.0f);
+    compressor.setParam("compressorRatio", 10.0f);
+    compressor.setParam("compressorAttackMs", 1.0f);
+    compressor.setParam("compressorReleaseMs", 30.0f);
+    compressor.setParam("compressorMakeupDb", 0.0f);
+    compressor.setParam("limiterEnabled", 0.0f);
+    fill(0.8f);
+    processBlocks(compressor);
+    const float compressedPeak = lastQuarterPeak();
+    assert(std::isfinite(compressedPeak));
+    assert(compressedPeak < 0.15f);
+
+    sfz::EffectsProcessor limiter;
+    limiter.prepare(sampleRate);
+    limiter.setParam("reverbEnabled", 0.0f);
+    limiter.setParam("compressorEnabled", 0.0f);
+    limiter.setParam("limiterEnabled", 1.0f);
+    limiter.setParam("limiterCeilingDb", -6.0f);
+    limiter.setParam("limiterReleaseMs", 50.0f);
+    fill(1.5f);
+    processBlocks(limiter);
+    const float limitedPeak = lastQuarterPeak();
+    assert(std::isfinite(limitedPeak));
+    assert(limitedPeak < 0.51f);
+
+    std::cout << "dynamics processor: ok\n";
 }
 
 void testSfzOpcodes() {
@@ -55,6 +121,7 @@ void testSfzOpcodes() {
 
 int main() {
     testBufferMath();
+    testDynamicsProcessor();
     testSfzOpcodes();
     std::cout << "native tests: all ok\n";
     return 0;

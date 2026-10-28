@@ -124,7 +124,7 @@
 
     <!-- Effects screen -->
     <string name="effects_title">Effects</string>
-    <string name="effects_subtitle">Shape the sound with filter, drive, modulation, delay, reverb and a master equalizer.</string>
+    <string name="effects_subtitle">Shape the sound with filter, drive, modulation, delay, reverb, dynamics and a master equalizer.</string>
     <string name="effects_reverb">Reverb</string>
     <string name="effects_reverb_desc">Lush room and hall ambience</string>
     <string name="effects_chorus">Chorus</string>
@@ -141,7 +141,11 @@
     <string name="effects_tremolo_desc">Rhythmic amplitude modulation and auto-pan</string>
     <string name="effects_eq">Equalizer</string>
     <string name="effects_eq_desc">Ten-band master equalizer</string>
-    <string name="effects_eq_hint">Drag a band up or down. The EQ is applied after reverb and before the limiter.</string>
+    <string name="effects_eq_hint">Drag a band up or down. The EQ is applied after reverb and before the compressor.</string>
+    <string name="effects_compressor">Compressor</string>
+    <string name="effects_compressor_desc">Glue the mix and control peaks with stereo-linked compression</string>
+    <string name="effects_limiter">Limiter</string>
+    <string name="effects_limiter_desc">Transparent ceiling protection against clipping</string>
     <string name="param_mix">Mix</string>
     <string name="param_size">Size</string>
     <string name="param_damping">Damping</string>
@@ -158,12 +162,18 @@
     <string name="param_resonance">Resonance</string>
     <string name="param_filter_mode">Mode</string>
     <string name="param_stereo">Stereo</string>
+    <string name="param_threshold">Threshold</string>
+    <string name="param_ratio">Ratio</string>
+    <string name="param_attack">Attack</string>
+    <string name="param_release">Release</string>
+    <string name="param_makeup">Makeup</string>
+    <string name="param_ceiling">Ceiling</string>
     <string name="filter_lowpass">LP</string>
     <string name="filter_highpass">HP</string>
     <string name="filter_bandpass">BP</string>
     <string name="effects_reset_effect">Reset effect</string>
     <string name="effects_master_section">Output</string>
-    <string name="effects_chain_caption">Filter → Drive → Phaser → Tremolo → Chorus → Delay → Reverb → EQ → Limiter</string>
+    <string name="effects_chain_caption">Filter → Drive → Phaser → Tremolo → Chorus → Delay → Reverb → EQ → Compressor → Limiter</string>
     <string name="effects_no_instrument_hint">Load an instrument to hear the effects.</string>
     <string name="effects_tip">Tip: keep the reverb mix under 30% when playing through speakers to avoid muddy transients.</string>
     <string name="effects_toggle_desc">Enable %1$s</string>

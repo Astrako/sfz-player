@@ -272,6 +272,9 @@ class PlayerViewModel(application: Application) :
     private var metronomeSaveJob: Job? = null
     private var recorderTimerJob: Job? = null
     private var countInJob: Job? = null
+    // Tracks the metronome we enabled for a count-in so it can be switched off
+    // again when the recording ends, without touching a user-enabled metronome.
+    private var metronomeAutoEnabledForCountIn = false
     private var audioJob: Job? = null
     private var pendingAudioTemp: File? = null
     private var pendingMidiTemp: File? = null
@@ -441,6 +444,7 @@ class PlayerViewModel(application: Application) :
         countInJob?.cancel()
         countInJob = null
         _recorder.update { it.copy(countIn = false, countInRemainingMs = 0L) }
+        stopCountInMetronomeIfNeeded()
         startAudioEngine()
         messageChannel.trySend(context.getString(R.string.settings_audio_restarted))
     }
@@ -927,6 +931,19 @@ class PlayerViewModel(application: Application) :
                 eqEnabled = d.eqEnabled,
                 eqBands = d.eqBands
             )
+            "compressor" -> e.copy(
+                compressorEnabled = d.compressorEnabled,
+                compressorThresholdDb = d.compressorThresholdDb,
+                compressorRatio = d.compressorRatio,
+                compressorAttackMs = d.compressorAttackMs,
+                compressorReleaseMs = d.compressorReleaseMs,
+                compressorMakeupDb = d.compressorMakeupDb
+            )
+            "limiter" -> e.copy(
+                limiterEnabled = d.limiterEnabled,
+                limiterCeilingDb = d.limiterCeilingDb,
+                limiterReleaseMs = d.limiterReleaseMs
+            )
             else -> e
         }
         _effects.value = updated
@@ -1061,13 +1078,19 @@ class PlayerViewModel(application: Application) :
     fun startRecording() {
         val current = _recorder.value
         if (current.active || current.countIn) return
+        metronomeAutoEnabledForCountIn = false
         if (!current.audioEnabled && !current.midiEnabled) {
             messageChannel.trySend(context.getString(R.string.recorder_select_track))
             return
         }
         val countInBars = settings.value.recordCountInBars
         if (countInBars > 0) {
-            if (!_metronome.value.enabled) setMetronomeEnabled(true)
+            if (!_metronome.value.enabled) {
+                setMetronomeEnabled(true)
+                metronomeAutoEnabledForCountIn = true
+            } else {
+                metronomeAutoEnabledForCountIn = false
+            }
             val beatMs = 60000L / _metronome.value.bpm.coerceAtLeast(30)
             val totalMs = beatMs * _metronome.value.beatsPerBar.coerceAtLeast(1) * countInBars
             countInJob?.cancel()
@@ -1149,6 +1172,7 @@ class PlayerViewModel(application: Application) :
             pendingAudioTemp = null
             pendingMidiTemp = null
             pendingBaseName = ""
+            stopCountInMetronomeIfNeeded()
             return
         }
 
@@ -1173,15 +1197,23 @@ class PlayerViewModel(application: Application) :
         messageChannel.trySend(context.getString(R.string.recorder_started))
     }
 
+    private fun stopCountInMetronomeIfNeeded() {
+        if (!metronomeAutoEnabledForCountIn) return
+        metronomeAutoEnabledForCountIn = false
+        setMetronomeEnabled(false)
+    }
+
     fun stopRecording() {
         val current = _recorder.value
         if (current.countIn) {
             countInJob?.cancel()
             countInJob = null
             _recorder.update { it.copy(countIn = false, countInRemainingMs = 0L) }
+            stopCountInMetronomeIfNeeded()
             return
         }
         if (!current.active) return
+        stopCountInMetronomeIfNeeded()
         countInJob?.cancel()
         countInJob = null
         recorderTimerJob?.cancel()
@@ -2033,6 +2065,7 @@ class PlayerViewModel(application: Application) :
         clearMidiActiveNotes()
         countInJob?.cancel()
         countInJob = null
+        if (!_recorder.value.active) stopCountInMetronomeIfNeeded()
         _recorder.update { it.copy(countIn = false, countInRemainingMs = 0L) }
     }
 
@@ -2051,6 +2084,7 @@ class PlayerViewModel(application: Application) :
         stopMidiPlayback()
         if (_recorder.value.active) stopRecording()
         countInJob?.cancel()
+        stopCountInMetronomeIfNeeded()
         recorderTimerJob?.cancel()
         loadJob?.cancel()
         secondaryLoadJob?.cancel()

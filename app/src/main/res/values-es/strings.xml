@@ -121,7 +121,7 @@
 
     <!-- Effects screen -->
     <string name="effects_title">Efectos</string>
-    <string name="effects_subtitle">Moldea el sonido con filtro, drive, modulación, delay, reverb y un ecualizador maestro.</string>
+    <string name="effects_subtitle">Moldea el sonido con filtro, drive, modulación, delay, reverb, dinámica y un ecualizador maestro.</string>
     <string name="effects_reverb">Reverb</string>
     <string name="effects_reverb_desc">Ambiente amplio, sala y hall</string>
     <string name="effects_chorus">Chorus</string>
@@ -138,7 +138,11 @@
     <string name="effects_tremolo_desc">Modulación rítmica de amplitud y auto-paneo</string>
     <string name="effects_eq">Ecualizador</string>
     <string name="effects_eq_desc">Ecualizador maestro de diez bandas</string>
-    <string name="effects_eq_hint">Arrastra una banda hacia arriba o hacia abajo. La EQ se aplica después de la reverb y antes del limitador.</string>
+    <string name="effects_eq_hint">Arrastra una banda hacia arriba o hacia abajo. La EQ se aplica después de la reverb y antes del compresor.</string>
+    <string name="effects_compressor">Compresor</string>
+    <string name="effects_compressor_desc">Une la mezcla y controla los picos con compresión estéreo</string>
+    <string name="effects_limiter">Limitador</string>
+    <string name="effects_limiter_desc">Protección de techo contra la saturación</string>
     <string name="param_mix">Mezcla</string>
     <string name="param_size">Tamaño</string>
     <string name="param_damping">Amortiguación</string>
@@ -155,12 +159,18 @@
     <string name="param_resonance">Resonancia</string>
     <string name="param_filter_mode">Modo</string>
     <string name="param_stereo">Estéreo</string>
+    <string name="param_threshold">Umbral</string>
+    <string name="param_ratio">Ratio</string>
+    <string name="param_attack">Ataque</string>
+    <string name="param_release">Liberación</string>
+    <string name="param_makeup">Compensación</string>
+    <string name="param_ceiling">Techo</string>
     <string name="filter_lowpass">PB</string>
     <string name="filter_highpass">PA</string>
     <string name="filter_bandpass">BP</string>
     <string name="effects_reset_effect">Restablecer efecto</string>
     <string name="effects_master_section">Salida</string>
-    <string name="effects_chain_caption">Filtro → Drive → Phaser → Trémolo → Chorus → Delay → Reverb → EQ → Limitador</string>
+    <string name="effects_chain_caption">Filtro → Drive → Phaser → Trémolo → Chorus → Delay → Reverb → EQ → Compresor → Limitador</string>
     <string name="effects_no_instrument_hint">Carga un instrumento para escuchar los efectos.</string>
     <string name="effects_tip">Consejo: mantén la mezcla de reverb por debajo del 30% al tocar con altavoces para no emborronar los transitorios.</string>
     <string name="effects_toggle_desc">Activar %1$s</string>

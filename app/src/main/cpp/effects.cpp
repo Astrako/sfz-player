@@ -173,6 +173,9 @@ void EffectsProcessor::reset() {
     reverbMixSmoothed_ = reverbEnabled_.load() > 0.5f ? reverbMix_.load() : 0.0f;
     delayTimeSmoothed_ = clampf(delayTime_.load(), 0.02f, 1.9f);
     preDelaySmoothed_ = clampf(reverbPredelay_.load(), 0.0f, 0.2f);
+    compressorGain_ = 1.0f;
+    compressorMakeupSmoothed_ =
+        compressorEnabled_.load() > 0.5f ? dbToGain(compressorMakeupDb_.load()) : 1.0f;
     masterGainSmoothed_ = 1.0f;
     limiterGain_ = 1.0f;
 
@@ -242,6 +245,24 @@ void EffectsProcessor::setParam(const std::string& name, float value) {
     else if (name == "tremoloDepth") tremoloDepth_.store(clampf(value, 0.0f, 1.0f));
     else if (name == "tremoloStereo") tremoloStereo_.store(clampf(value, 0.0f, 1.0f));
     else if (name == "eqEnabled") eqEnabled_.store(value);
+    else if (name == "compressorEnabled") compressorEnabled_.store(value);
+    else if (name == "compressorThresholdDb") {
+        compressorThresholdDb_.store(clampf(value, -60.0f, 0.0f));
+    } else if (name == "compressorRatio") {
+        compressorRatio_.store(clampf(value, 1.0f, 20.0f));
+    } else if (name == "compressorAttackMs") {
+        compressorAttackMs_.store(clampf(value, 0.1f, 100.0f));
+    } else if (name == "compressorReleaseMs") {
+        compressorReleaseMs_.store(clampf(value, 10.0f, 1000.0f));
+    } else if (name == "compressorMakeupDb") {
+        compressorMakeupDb_.store(clampf(value, 0.0f, 24.0f));
+    } else if (name == "limiterEnabled") {
+        limiterEnabled_.store(value);
+    } else if (name == "limiterCeilingDb") {
+        limiterCeilingDb_.store(clampf(value, -12.0f, 0.0f));
+    } else if (name == "limiterReleaseMs") {
+        limiterReleaseMs_.store(clampf(value, 10.0f, 1000.0f));
+    }
     else if (name.size() == 7 && name.compare(0, 6, "eqBand") == 0 &&
              name[6] >= '0' && name[6] <= '9') {
         const int index = name[6] - '0';
@@ -287,6 +308,15 @@ float EffectsProcessor::getParam(const std::string& name) const {
     if (name == "tremoloDepth") return tremoloDepth_.load();
     if (name == "tremoloStereo") return tremoloStereo_.load();
     if (name == "eqEnabled") return eqEnabled_.load();
+    if (name == "compressorEnabled") return compressorEnabled_.load();
+    if (name == "compressorThresholdDb") return compressorThresholdDb_.load();
+    if (name == "compressorRatio") return compressorRatio_.load();
+    if (name == "compressorAttackMs") return compressorAttackMs_.load();
+    if (name == "compressorReleaseMs") return compressorReleaseMs_.load();
+    if (name == "compressorMakeupDb") return compressorMakeupDb_.load();
+    if (name == "limiterEnabled") return limiterEnabled_.load();
+    if (name == "limiterCeilingDb") return limiterCeilingDb_.load();
+    if (name == "limiterReleaseMs") return limiterReleaseMs_.load();
     if (name.size() == 7 && name.compare(0, 6, "eqBand") == 0 &&
         name[6] >= '0' && name[6] <= '9') {
         return eqGain_[static_cast<size_t>(name[6] - '0')].load();
@@ -304,6 +334,7 @@ void EffectsProcessor::process(float* interleavedStereo, int frames, float maste
     processDelay(interleavedStereo, frames);
     processReverb(interleavedStereo, frames);
     processEqualizer(interleavedStereo, frames);
+    processCompressor(interleavedStereo, frames);
     processLimiter(interleavedStereo, frames, masterGain);
 }
 
@@ -699,24 +730,77 @@ void EffectsProcessor::processEqualizer(float* stereo, int frames) {
     }
 }
 
+void EffectsProcessor::processCompressor(float* stereo, int frames) {
+    const bool enabled = compressorEnabled_.load() > 0.5f;
+    const float thresholdDb = compressorThresholdDb_.load();
+    const float ratio = std::max(1.0f, compressorRatio_.load());
+    const float attackMs = std::max(0.1f, compressorAttackMs_.load());
+    const float releaseMs = std::max(10.0f, compressorReleaseMs_.load());
+    const float makeupTarget = enabled ? dbToGain(compressorMakeupDb_.load()) : 1.0f;
+    const float attackCoefficient = 1.0f - std::exp(
+        -1.0f / (attackMs * 0.001f * static_cast<float>(sampleRate_)));
+    const float releaseCoefficient = 1.0f - std::exp(
+        -1.0f / (releaseMs * 0.001f * static_cast<float>(sampleRate_)));
+    const float makeupCoefficient = 1.0f - std::exp(
+        -1.0f / (0.02f * static_cast<float>(sampleRate_)));
+    if (!enabled && compressorGain_ > 0.9999f &&
+        std::fabs(compressorMakeupSmoothed_ - 1.0f) < 0.0001f) {
+        return;
+    }
+
+    const float slope = 1.0f - 1.0f / ratio;
+    for (int i = 0; i < frames; ++i) {
+        const float left = stereo[i * 2];
+        const float right = stereo[i * 2 + 1];
+        float targetGain = 1.0f;
+        if (enabled) {
+            const float peak = std::max(std::fabs(left), std::fabs(right));
+            if (peak > 1.0e-6f) {
+                const float overDb = gainToDb(peak) - thresholdDb;
+                if (overDb > 0.0f) {
+                    targetGain = dbToGain(-overDb * slope);
+                }
+            }
+        }
+        if (targetGain < compressorGain_) {
+            compressorGain_ += (targetGain - compressorGain_) * attackCoefficient;
+        } else {
+            compressorGain_ += (targetGain - compressorGain_) * releaseCoefficient;
+        }
+        compressorMakeupSmoothed_ +=
+            (makeupTarget - compressorMakeupSmoothed_) * makeupCoefficient;
+        const float gain = compressorGain_ * compressorMakeupSmoothed_;
+        stereo[i * 2] = left * gain;
+        stereo[i * 2 + 1] = right * gain;
+    }
+}
+
 void EffectsProcessor::processLimiter(float* stereo, int frames, float masterGain) {
     masterGainSmoothed_ += (masterGain - masterGainSmoothed_) * 0.25f;
-    constexpr float kThreshold = 0.95f;
-    constexpr float kAttack = 0.65f;
-    constexpr float kRelease = 0.0007f;
+    const bool enabled = limiterEnabled_.load() > 0.5f;
+    const float ceiling = clampf(dbToGain(limiterCeilingDb_.load()), 0.001f, 1.0f);
+    const float releaseMs = std::max(10.0f, limiterReleaseMs_.load());
+    const float releaseCoefficient = 1.0f - std::exp(
+        -1.0f / (releaseMs * 0.001f * static_cast<float>(sampleRate_)));
     for (int i = 0; i < frames; ++i) {
         const float gain = masterGainSmoothed_;
         float left = stereo[i * 2] * gain;
         float right = stereo[i * 2 + 1] * gain;
-        const float peak = std::max(std::fabs(left), std::fabs(right));
-        const float target = peak > kThreshold ? kThreshold / peak : 1.0f;
-        if (target < limiterGain_) {
-            limiterGain_ += (target - limiterGain_) * kAttack;
+        if (enabled) {
+            const float peak = std::max(std::fabs(left), std::fabs(right));
+            const float target = peak > ceiling ? ceiling / peak : 1.0f;
+            // Instant attack catches the peak that is already in the buffer;
+            // the release is smoothed so gain recovers without pumping.
+            if (target < limiterGain_) {
+                limiterGain_ = target;
+            } else {
+                limiterGain_ += (1.0f - limiterGain_) * releaseCoefficient;
+            }
+            left *= limiterGain_;
+            right *= limiterGain_;
         } else {
-            limiterGain_ += (target - limiterGain_) * kRelease;
+            limiterGain_ += (1.0f - limiterGain_) * releaseCoefficient;
         }
-        left *= limiterGain_;
-        right *= limiterGain_;
         stereo[i * 2] = softLimit(left) * 0.985f;
         stereo[i * 2 + 1] = softLimit(right) * 0.985f;
     }

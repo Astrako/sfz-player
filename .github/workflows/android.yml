@@ -26,7 +26,8 @@ jobs:
             tests/native_tests.cpp \
             app/src/main/cpp/sfz.cpp \
             app/src/main/cpp/path_utils.cpp \
-            -o /tmp/sfz-player-native-tests
+            app/src/main/cpp/effects.cpp \
+            -lm -o /tmp/sfz-player-native-tests
           /tmp/sfz-player-native-tests
 
       - uses: gradle/actions/setup-gradle@v4

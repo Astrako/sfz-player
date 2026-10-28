@@ -48,6 +48,17 @@ object Fx {
 
     const val EqEnabled = "eqEnabled"
 
+    const val CompressorEnabled = "compressorEnabled"
+    const val CompressorThreshold = "compressorThresholdDb"
+    const val CompressorRatio = "compressorRatio"
+    const val CompressorAttack = "compressorAttackMs"
+    const val CompressorRelease = "compressorReleaseMs"
+    const val CompressorMakeup = "compressorMakeupDb"
+
+    const val LimiterEnabled = "limiterEnabled"
+    const val LimiterCeiling = "limiterCeilingDb"
+    const val LimiterRelease = "limiterReleaseMs"
+
     const val MasterGain = "masterGainDb"
 
     fun eqBand(index: Int): String = "eqBand$index"
@@ -90,6 +101,15 @@ data class EffectsState(
     val tremoloStereo: Float = 0.6f,
     val eqEnabled: Boolean = false,
     val eqBands: List<Float> = List(EQ_BANDS) { 0f },
+    val compressorEnabled: Boolean = false,
+    val compressorThresholdDb: Float = -18f,
+    val compressorRatio: Float = 4f,
+    val compressorAttackMs: Float = 10f,
+    val compressorReleaseMs: Float = 120f,
+    val compressorMakeupDb: Float = 0f,
+    val limiterEnabled: Boolean = true,
+    val limiterCeilingDb: Float = -0.3f,
+    val limiterReleaseMs: Float = 120f,
     val masterGainDb: Float = 0f
 ) {
     val activeEffectCount: Int
@@ -101,7 +121,9 @@ data class EffectsState(
             filterEnabled,
             phaserEnabled,
             tremoloEnabled,
-            eqEnabled
+            eqEnabled,
+            compressorEnabled,
+            limiterEnabled
         ).count { it }
 
     fun eqBand(index: Int): Float = eqBands.getOrElse(index) { 0f }
@@ -115,6 +137,8 @@ data class EffectsState(
         Fx.PhaserEnabled -> phaserEnabled
         Fx.TremoloEnabled -> tremoloEnabled
         Fx.EqEnabled -> eqEnabled
+        Fx.CompressorEnabled -> compressorEnabled
+        Fx.LimiterEnabled -> limiterEnabled
         Fx.DelayPingPong -> delayPingPong
         else -> false
     }
@@ -146,6 +170,13 @@ data class EffectsState(
         Fx.TremoloRate -> tremoloRate
         Fx.TremoloDepth -> tremoloDepth
         Fx.TremoloStereo -> tremoloStereo
+        Fx.CompressorThreshold -> compressorThresholdDb
+        Fx.CompressorRatio -> compressorRatio
+        Fx.CompressorAttack -> compressorAttackMs
+        Fx.CompressorRelease -> compressorReleaseMs
+        Fx.CompressorMakeup -> compressorMakeupDb
+        Fx.LimiterCeiling -> limiterCeilingDb
+        Fx.LimiterRelease -> limiterReleaseMs
         Fx.MasterGain -> masterGainDb
         Fx.ReverbEnabled -> if (reverbEnabled) 1f else 0f
         Fx.ChorusEnabled -> if (chorusEnabled) 1f else 0f
@@ -155,6 +186,8 @@ data class EffectsState(
         Fx.PhaserEnabled -> if (phaserEnabled) 1f else 0f
         Fx.TremoloEnabled -> if (tremoloEnabled) 1f else 0f
         Fx.EqEnabled -> if (eqEnabled) 1f else 0f
+        Fx.CompressorEnabled -> if (compressorEnabled) 1f else 0f
+        Fx.LimiterEnabled -> if (limiterEnabled) 1f else 0f
         Fx.DelayPingPong -> if (delayPingPong) 1f else 0f
         else -> {
             val index = eqBandIndex(key)
@@ -198,6 +231,15 @@ data class EffectsState(
         Fx.TremoloDepth -> copy(tremoloDepth = value.coerceIn(0f, 1f))
         Fx.TremoloStereo -> copy(tremoloStereo = value.coerceIn(0f, 1f))
         Fx.EqEnabled -> copy(eqEnabled = value >= 0.5f)
+        Fx.CompressorEnabled -> copy(compressorEnabled = value >= 0.5f)
+        Fx.CompressorThreshold -> copy(compressorThresholdDb = value.coerceIn(-60f, 0f))
+        Fx.CompressorRatio -> copy(compressorRatio = value.coerceIn(1f, 20f))
+        Fx.CompressorAttack -> copy(compressorAttackMs = value.coerceIn(0.1f, 100f))
+        Fx.CompressorRelease -> copy(compressorReleaseMs = value.coerceIn(10f, 1000f))
+        Fx.CompressorMakeup -> copy(compressorMakeupDb = value.coerceIn(0f, 24f))
+        Fx.LimiterEnabled -> copy(limiterEnabled = value >= 0.5f)
+        Fx.LimiterCeiling -> copy(limiterCeilingDb = value.coerceIn(-12f, 0f))
+        Fx.LimiterRelease -> copy(limiterReleaseMs = value.coerceIn(10f, 1000f))
         Fx.MasterGain -> copy(masterGainDb = value.coerceIn(-24f, 12f))
         else -> {
             val index = eqBandIndex(key)
@@ -254,6 +296,15 @@ data class EffectsState(
                 for (i in 0 until EQ_BANDS) put(eqBands.getOrElse(i) { 0f }.toDouble())
             }
         )
+        put("compressorEnabled", compressorEnabled)
+        put("compressorThresholdDb", compressorThresholdDb.toDouble())
+        put("compressorRatio", compressorRatio.toDouble())
+        put("compressorAttackMs", compressorAttackMs.toDouble())
+        put("compressorReleaseMs", compressorReleaseMs.toDouble())
+        put("compressorMakeupDb", compressorMakeupDb.toDouble())
+        put("limiterEnabled", limiterEnabled)
+        put("limiterCeilingDb", limiterCeilingDb.toDouble())
+        put("limiterReleaseMs", limiterReleaseMs.toDouble())
         put("masterGainDb", masterGainDb.toDouble())
     }
 
@@ -312,6 +363,22 @@ data class EffectsState(
                 tremoloStereo = json.optDouble("tremoloStereo", 0.6).toFloat(),
                 eqEnabled = json.optBoolean("eqEnabled", false),
                 eqBands = bands,
+                compressorEnabled = json.optBoolean("compressorEnabled", false),
+                compressorThresholdDb = json.optDouble("compressorThresholdDb", -18.0)
+                    .toFloat().coerceIn(-60f, 0f),
+                compressorRatio = json.optDouble("compressorRatio", 4.0)
+                    .toFloat().coerceIn(1f, 20f),
+                compressorAttackMs = json.optDouble("compressorAttackMs", 10.0)
+                    .toFloat().coerceIn(0.1f, 100f),
+                compressorReleaseMs = json.optDouble("compressorReleaseMs", 120.0)
+                    .toFloat().coerceIn(10f, 1000f),
+                compressorMakeupDb = json.optDouble("compressorMakeupDb", 0.0)
+                    .toFloat().coerceIn(0f, 24f),
+                limiterEnabled = json.optBoolean("limiterEnabled", true),
+                limiterCeilingDb = json.optDouble("limiterCeilingDb", -0.3)
+                    .toFloat().coerceIn(-12f, 0f),
+                limiterReleaseMs = json.optDouble("limiterReleaseMs", 120.0)
+                    .toFloat().coerceIn(10f, 1000f),
                 masterGainDb = json.optDouble("masterGainDb", 0.0).toFloat()
             )
         }
@@ -325,6 +392,8 @@ data class EffectsState(
             phaserEnabled = false,
             tremoloEnabled = false,
             eqEnabled = false,
+            compressorEnabled = false,
+            limiterEnabled = false,
             masterGainDb = 0f
         )
     }
@@ -338,6 +407,24 @@ fun formatDb(value: Float): String {
 fun formatPercent(value: Float): String = "${(value.coerceIn(0f, 1f) * 100f).roundToInt()}%"
 
 fun formatMilliseconds(seconds: Float): String = "${(seconds * 1000f).roundToInt()} ms"
+
+fun formatMillisecondsValue(milliseconds: Float): String {
+    val rounded = if (milliseconds < 10f) {
+        (milliseconds * 10f).roundToInt() / 10f
+    } else {
+        milliseconds.roundToInt().toFloat()
+    }
+    return if (rounded < 10f) "${"%.1f".format(rounded)} ms" else "${rounded.roundToInt()} ms"
+}
+
+fun formatRatio(value: Float): String {
+    val rounded = (value * 10f).roundToInt() / 10f
+    return if (rounded % 1f == 0f) {
+        "${rounded.roundToInt()}:1"
+    } else {
+        "${"%.1f".format(rounded)}:1"
+    }
+}
 
 fun formatHertz(value: Float): String {
     return if (value < 10f) "${"%.1f".format(value)} Hz" else "${value.roundToInt()} Hz"
