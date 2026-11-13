@@ -140,6 +140,7 @@ data class AppSettings(
     val polyphony: Int = 64,
     val maxLayersPerNote: Int = 32,
     val lastMidiDeviceId: String? = null,
+    val lastMidiDeviceName: String? = null,
     val keepScreenOn: Boolean = true,
     val backgroundAudio: Boolean = true,
     val theme: ThemeMode = ThemeMode.System,
@@ -168,6 +169,7 @@ data class AppSettings(
     val recordMaxMinutes: Int = 0,
     val recordingTreeUri: String? = null,
     val keyboardHeightDp: Int = 0,
+    val keyboardZoom: Float = 1.0f,
     val customTheme: CustomThemeColors = CustomThemeColors(),
     val performanceMode: Int = 0,
     val primaryTranspose: Int = 0,
@@ -203,6 +205,7 @@ class SettingsRepository(context: Context) {
         polyphony = prefs.getInt(KEY_POLYPHONY, 64).coerceIn(8, 128),
         maxLayersPerNote = prefs.getInt(KEY_MAX_LAYERS_PER_NOTE, 32).coerceIn(1, 128),
         lastMidiDeviceId = prefs.getString(KEY_LAST_MIDI_DEVICE, null),
+        lastMidiDeviceName = prefs.getString(KEY_LAST_MIDI_DEVICE_NAME, null),
         keepScreenOn = prefs.getBoolean(KEY_KEEP_SCREEN_ON, true),
         backgroundAudio = prefs.getBoolean(KEY_BACKGROUND_AUDIO, true),
         theme = runCatching {
@@ -256,6 +259,7 @@ class SettingsRepository(context: Context) {
         recordMaxMinutes = prefs.getInt(KEY_RECORD_MAX_MINUTES, 0).coerceIn(0, 240),
         recordingTreeUri = prefs.getString(KEY_RECORDING_TREE_URI, null),
         keyboardHeightDp = prefs.getInt(KEY_KEYBOARD_HEIGHT, 0).coerceIn(0, 320),
+        keyboardZoom = prefs.getFloat(KEY_KEYBOARD_ZOOM, 1f).coerceIn(0.75f, 2f),
         customTheme = CustomThemeColors(
             dark = prefs.getBoolean(KEY_CUSTOM_DARK, true),
             primary = prefs.getInt(KEY_CUSTOM_PRIMARY, 0xFF78E0CB.toInt()),
@@ -292,6 +296,7 @@ class SettingsRepository(context: Context) {
             .putInt(KEY_POLYPHONY, updated.polyphony)
             .putInt(KEY_MAX_LAYERS_PER_NOTE, updated.maxLayersPerNote)
             .putString(KEY_LAST_MIDI_DEVICE, updated.lastMidiDeviceId)
+            .putString(KEY_LAST_MIDI_DEVICE_NAME, updated.lastMidiDeviceName)
             .putBoolean(KEY_KEEP_SCREEN_ON, updated.keepScreenOn)
             .putBoolean(KEY_BACKGROUND_AUDIO, updated.backgroundAudio)
             .putString(KEY_THEME, updated.theme.name)
@@ -320,6 +325,7 @@ class SettingsRepository(context: Context) {
             .putInt(KEY_RECORD_MAX_MINUTES, updated.recordMaxMinutes)
             .putString(KEY_RECORDING_TREE_URI, updated.recordingTreeUri)
             .putInt(KEY_KEYBOARD_HEIGHT, updated.keyboardHeightDp)
+            .putFloat(KEY_KEYBOARD_ZOOM, updated.keyboardZoom)
             .putBoolean(KEY_CUSTOM_DARK, updated.customTheme.dark)
             .putInt(KEY_CUSTOM_PRIMARY, updated.customTheme.primary)
             .putInt(KEY_CUSTOM_SECONDARY, updated.customTheme.secondary)
@@ -341,7 +347,9 @@ class SettingsRepository(context: Context) {
 
     fun setLastInstrument(id: String?) = update { it.copy(lastInstrumentId = id) }
 
-    fun setLastMidiDevice(id: String?) = update { it.copy(lastMidiDeviceId = id) }
+    fun setLastMidiDevice(id: String?, name: String? = null) = update {
+        it.copy(lastMidiDeviceId = id, lastMidiDeviceName = name)
+    }
 
     fun loadEffects(): EffectsState {
         val json = prefs.getString(KEY_EFFECTS, null) ?: return EffectsState()
@@ -449,6 +457,7 @@ class SettingsRepository(context: Context) {
         private const val KEY_POLYPHONY = "polyphony"
         private const val KEY_MAX_LAYERS_PER_NOTE = "max_layers_per_note"
         private const val KEY_LAST_MIDI_DEVICE = "last_midi_device"
+        private const val KEY_LAST_MIDI_DEVICE_NAME = "last_midi_device_name"
         private const val KEY_KEEP_SCREEN_ON = "keep_screen_on"
         private const val KEY_BACKGROUND_AUDIO = "background_audio"
         private const val KEY_THEME = "theme"
@@ -490,6 +499,7 @@ class SettingsRepository(context: Context) {
         private const val KEY_MIDI_MAPPINGS = "midi_mappings"
         private const val KEY_PROFILE_PREFIX = "instrument_profile_"
         private const val KEY_KEYBOARD_HEIGHT = "keyboard_height_dp"
+        private const val KEY_KEYBOARD_ZOOM = "keyboard_zoom"
         private const val KEY_CUSTOM_DARK = "custom_theme_dark"
         private const val KEY_CUSTOM_PRIMARY = "custom_theme_primary"
         private const val KEY_CUSTOM_SECONDARY = "custom_theme_secondary"

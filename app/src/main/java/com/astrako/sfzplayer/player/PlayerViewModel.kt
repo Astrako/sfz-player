@@ -268,6 +268,7 @@ class PlayerViewModel(application: Application) :
     private val countInMetronomeGuard = CountInMetronomeGuard()
     private var audioJob: Job? = null
     private var pendingAudioTemp: File? = null
+    private var pendingAudioExtension = "wav"
     private var pendingMidiTemp: File? = null
     private var pendingBaseName: String = ""
     private var midiPlaybackJob: Job? = null
@@ -298,6 +299,7 @@ class PlayerViewModel(application: Application) :
     init {
         midi.refresh()
         _needsBluetoothPermission.value = checkBluetoothPermission()
+        ensureLastMidiConnected()
         if (settings.value.audioFocus) audioFocus.request()
         startAudioEngine()
         restoreLastInstrument()
@@ -327,16 +329,8 @@ class PlayerViewModel(application: Application) :
             }
         }
         viewModelScope.launch {
-            midi.devices.collect { devices ->
-                val last = settings.value.lastMidiDeviceId ?: return@collect
-                if (last in midi.connected.value || last in midi.connecting.value) {
-                    return@collect
-                }
-                val device = devices.firstOrNull { it.id == last } ?: return@collect
-                if (device.transport == MidiTransport.Bluetooth && !checkBluetoothPermission()) {
-                    return@collect
-                }
-                midi.connect(device)
+            midi.devices.collect {
+                ensureLastMidiConnected()
             }
         }
         viewModelScope.launch {
@@ -1085,6 +1079,7 @@ class PlayerViewModel(application: Application) :
         val baseName = recordingStore.newBaseName()
         pendingBaseName = baseName
         pendingAudioTemp = null
+        pendingAudioExtension = "wav"
         pendingMidiTemp = null
         var audioStarted = false
         var midiStarted = false
@@ -1095,19 +1090,17 @@ class PlayerViewModel(application: Application) :
             if (!engineReady) {
                 messageChannel.trySend(context.getString(R.string.recorder_audio_unavailable))
             } else {
-                val format = settings.value.recordingFormat
-                val extension = when (format) {
-                    3 -> "flac"
-                    4 -> "ogg"
-                    else -> "wav"
-                }
-                val temp = recordingStore.newTempFile(extension)
+                val format = com.astrako.sfzplayer.recording.AudioRecordingFormat.fromIndex(
+                    settings.value.recordingFormat
+                )
+                pendingAudioExtension = format.extension
+                val temp = recordingStore.newTempFile(format.extension)
                 engine.setRecordMetronome(settings.value.recordMetronome)
-                val result = engine.startRecording(temp.absolutePath, format)
+                val result = engine.startRecording(temp.absolutePath, format.index)
                 if (result.ok) {
                     audioStarted = true
                     pendingAudioTemp = temp
-                    audioPath = "$baseName.$extension"
+                    audioPath = "$baseName.${format.extension}"
                 } else {
                     temp.delete()
                     messageChannel.trySend(
@@ -1201,7 +1194,7 @@ class PlayerViewModel(application: Application) :
                     audioItem = recordingStore.saveFromTemp(
                         temp,
                         pendingBaseName,
-                        "wav",
+                        pendingAudioExtension,
                         tree
                     )
                 }
@@ -1223,6 +1216,7 @@ class PlayerViewModel(application: Application) :
         pendingAudioTemp?.delete()
         pendingMidiTemp?.delete()
         pendingAudioTemp = null
+        pendingAudioExtension = "wav"
         pendingMidiTemp = null
         pendingBaseName = ""
 
@@ -1498,25 +1492,55 @@ class PlayerViewModel(application: Application) :
         _midiSupported.value = midi.isAvailable
         _needsBluetoothPermission.value = checkBluetoothPermission()
         midi.refresh()
+        ensureLastMidiConnected()
     }
 
     fun onBluetoothPermissionResult() {
         _needsBluetoothPermission.value = checkBluetoothPermission()
         midi.refresh()
+        ensureLastMidiConnected()
     }
 
     fun connectMidi(descriptor: MidiDeviceDescriptor) {
-        container.settings.setLastMidiDevice(descriptor.id)
+        container.settings.setLastMidiDevice(descriptor.id, descriptor.name)
         midi.connect(descriptor)
     }
 
     fun disconnectMidi(descriptor: MidiDeviceDescriptor) {
         midi.disconnect(descriptor.id)
-        if (settings.value.lastMidiDeviceId == descriptor.id) {
+        if (settings.value.lastMidiDeviceId == descriptor.id ||
+            settings.value.lastMidiDeviceName == descriptor.name
+        ) {
             val remaining = midi.connected.value - descriptor.id
-            container.settings.setLastMidiDevice(remaining.firstOrNull())
+            val nextId = remaining.firstOrNull()
+            val nextName = nextId?.let { id -> midi.devices.value.firstOrNull { it.id == id }?.name }
+            container.settings.setLastMidiDevice(nextId, nextName)
         }
         _midiActiveNotes.value = emptySet()
+    }
+
+    /**
+     * Reconnects the last selected device after launch, a device callback or
+     * an app resume. The ID is preferred, but a device whose Android ID changed
+     * is matched by its stable display name.
+     */
+    fun ensureLastMidiConnected() {
+        val current = settings.value
+        val lastId = current.lastMidiDeviceId
+        val lastName = current.lastMidiDeviceName
+        if (lastId == null && lastName == null) return
+        if (lastId != null && (lastId in midi.connected.value || lastId in midi.connecting.value)) {
+            return
+        }
+        val device = midi.devices.value.firstOrNull { lastId != null && it.id == lastId }
+            ?: midi.devices.value.firstOrNull {
+                lastName != null && it.name.equals(lastName, ignoreCase = true)
+            }
+            ?: return
+        if (device.id in midi.connected.value || device.id in midi.connecting.value) return
+        if (device.transport == MidiTransport.Bluetooth && !checkBluetoothPermission()) return
+        container.settings.setLastMidiDevice(device.id, device.name)
+        midi.connect(device)
     }
 
     fun setMidiChannel(channel: Int) {
@@ -2167,6 +2191,10 @@ class PlayerViewModel(application: Application) :
 
     fun setKeyboardHeight(dp: Int) {
         container.settings.update { it.copy(keyboardHeightDp = dp.coerceIn(0, 320)) }
+    }
+
+    fun setKeyboardZoom(zoom: Float) {
+        container.settings.update { it.copy(keyboardZoom = zoom.coerceIn(0.75f, 2f)) }
     }
 
     fun setRecordingTree(uri: Uri?) {

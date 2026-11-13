@@ -1,22 +1,29 @@
-# SFZ Player 1.7.0
+# SFZ Player 1.8.0
 
-Reproductor de instrumentos **SFZ** y **SoundFont2 (SF2)** para Android, con motor nativo de baja latencia, MIDI USB/Bluetooth, **MPE**, **MIDI Clock**, capas/split, MIDI Learn, cadena de efectos, compresor/limitador con lookahead, ecualizador maestro, metrónomo, grabador WAV/FLAC/OGG y **UI 2.0** con temas, modos Live/Studio y teclado configurable.
+Reproductor de instrumentos **SFZ** y **SoundFont2 (SF2)** para Android, con motor nativo de baja latencia, MIDI USB/Bluetooth con auto-reconexión, **MPE**, **MIDI Clock**, capas/split, MIDI Learn, cadena de efectos, compresor/limitador con lookahead, ecualizador maestro, metrónomo, grabador WAV/FLAC/OGG y **UI 2.0** con temas, modos Live/Studio y teclado configurable.
 
 Este directorio contiene el **APK release firmado**, listo para instalar.
 
 | Archivo | Descripción |
 | --- | --- |
-| `sfz-player-1.7.0.apk` | APK universal firmado (arm64-v8a, armeabi-v7a, x86_64) |
-| `sfz-player-1.7.0.apk.sha256` | Suma SHA-256 del APK |
+| `sfz-player-1.8.0.apk` | APK universal firmado (arm64-v8a, armeabi-v7a, x86_64) |
+| `sfz-player-1.8.0.apk.sha256` | Suma SHA-256 del APK |
 | `APK-SIGNATURE.txt` | Verificación de firma y huellas del certificado |
 | `APK-INFO.txt` | Paquete, versión, SDK, ABI, permisos y hash |
 
 - **Paquete:** `com.astrako.sfzplayer`
-- **Versión:** 1.7.0 (versionCode 18)
+- **Versión:** 1.8.0 (versionCode 19)
 - **Android mínimo:** 8.0 / API 26
 - **Android objetivo:** 15 / API 35
 - **Firma:** APK Signature Scheme v2, RSA 4096 bits
 - **Certificado SHA-256:** `DE:AF:98:16:86:A6:DF:A6:08:5B:C8:E2:07:37:0F:46:96:74:23:7A:7A:C4:BB:B2:1F:F6:53:F8:87:0B:34`
+
+## Cambios en 1.8.0
+
+- **FLAC/OGG corregido:** al detener la grabación se usa la extensión y el MIME reales del formato seleccionado, en lugar de guardar siempre `.wav`. Se añadió un test de regresión formato → extensión.
+- **Auto-reconexión MIDI:** al arrancar y al volver a la app se intenta conectar el último dispositivo reconocido, primero por ID y después por nombre. Se recuerda también el nombre del dispositivo y no se reconecta si el usuario lo desconectó manualmente.
+- **Teclado resizable en horizontal:** nuevo control de ancho/zoom (75–200 %) con tirador en el borde derecho y deslizador en Ajustes. Funciona en Studio y Live, con desplazamiento lateral cuando el teclado es más ancho que la pantalla.
+- Se mantiene todo lo de 1.7.0.
 
 ## Cambios en 1.7.0 — UI 2.0
 
@@ -193,7 +200,7 @@ Este directorio contiene el **APK release firmado**, listo para instalar.
 ## Instalación
 
 ```bash
-adb install -r sfz-player-1.7.0.apk
+adb install -r sfz-player-1.8.0.apk
 ```
 
 También puede copiarse el APK al teléfono y abrirlo con un explorador de archivos, permitiendo la instalación desde orígenes desconocidos.
@@ -202,13 +209,13 @@ Verificación de integridad:
 
 ```bash
 cd dist
-sha256sum -c sfz-player-1.7.0.apk.sha256
+sha256sum -c sfz-player-1.8.0.apk.sha256
 ```
 
 El hash actual está en `APK-INFO.txt`. La firma puede comprobarse con:
 
 ```bash
-apksigner verify --verbose --print-certs sfz-player-1.7.0.apk
+apksigner verify --verbose --print-certs sfz-player-1.8.0.apk
 ```
 
 En Android 13 o superior la app solicita permiso de notificaciones. Se usa para mostrar la notificación permanente del motor de audio en segundo plano. Si se deniega, el servicio residente sigue funcionando, pero la notificación puede quedar oculta.
@@ -235,6 +242,7 @@ En Android 13 o superior la app solicita permiso de notificaciones. Se usa para 
 - Polifonía configurable de 8 a 128 voces y capas máximas por nota de 8 a 128.
 - **Layer/Split:** segundo instrumento con volumen y transposición independientes; en Split se elige la nota de división.
 - MIDI USB y Bluetooth mediante la API MIDI de Android: notas, velocity, pitch bend, mod wheel (CC1), volumen (CC7), panorama (CC10), expresión (CC11), sustain (CC64), pedal suave (CC67), resonancia (CC71), brillo/cutoff (CC74), rango de pitch bend por RPN (CC101/100/6/38), aftertouch de canal/polifónico, Program Change, all-notes-off y all-sound-off.
+- **Auto-reconexión MIDI** al iniciar y al volver a la app, por ID o por nombre del último dispositivo.
 - **MPE** con canales miembro y rango de pitch bend independiente por canal, además de **MIDI Clock** 24-PPQN para sincronizar el tempo del metrónomo.
 - **MIDI Learn:** asigna cualquier CC a parámetros de efectos y guárdalo entre sesiones.
 - **Favoritos y setlist:** los instrumentos marcados se ordenan primero y el setlist responde a Program Change.
@@ -287,7 +295,7 @@ Así el proceso conserva prioridad de primer plano, el stream de audio permanece
 - El tema **Custom** permite elegir modo claro/oscuro y colores de acento, secundario, fondo y superficie con un selector HSV.
 - Nueva pestaña **Estudio** con metrónomo y grabador; navegación inferior en retrato y rail lateral en horizontal.
 - Diseño adaptativo en retrato y horizontal.
-- Teclado/piano persistente, plegable y **redimensionable** arrastrando el tirador sobre las teclas, con skins Classic/Ivory/Wood/Neon/Minimal, modo de 88 teclas, etiquetas de notas y respuesta háptica.
+- Teclado/piano persistente, plegable y **redimensionable en alto y ancho** con tirador vertical, tirador horizontal y control de zoom, con skins Classic/Ivory/Wood/Neon/Minimal, modo de 88 teclas, etiquetas de notas y respuesta háptica.
 - **Accesibilidad:** knobs, faders y teclas exponen descripciones, estado y acciones de ajuste para TalkBack; los controles táctiles responden con háptica.
 - Idiomas: **inglés** y **español**.
 - Sin permisos de red, sin telemetría y sin publicidad.
@@ -377,6 +385,7 @@ tools/generate_demo.py       Generador del instrumento demo
 - 1.0.6: detección de la ruta de salida en emulador (48 kHz, sin opción de 96), selector dinámico de frecuencias, paneo por CC10 comprobado en el motor de voces (canal izquierdo/derecho), tarjeta de controles CC en vivo y los tres temas nuevos (Midnight, Nord y Sunset) verificados en la interfaz. La prueba con una interfaz USB de 96 kHz debe hacerse en el A25 con el hub conectado.
 - 1.0.7: verificación de la nueva pestaña Estudio en el emulador Android 15: metrónomo activado con indicador de pulso, grabación simultánea WAV + MIDI con una nota del teclado, archivos válidos (WAV 48 kHz estéreo PCM de 16 bits de 5,46 s y SMF tipo 0 de 480 PPQN), listado de grabaciones, compartir mediante FileProvider, borrado con confirmación, faders del ecualizador de 10 bandas, conmutación LP/HP/BP, activación de phaser/trémolo y temas Ocean y Sepia. También se comprobó que el SMF exportado usa el tempo del metrónomo (138 BPM) y se ejecutó una prueba nativa de 400 bloques con todos los efectos al máximo (sin NaN/infinitos), los tres modos del filtro y 500 bloques de metrónomo. La escucha final debe hacerse en el dispositivo físico.
 - 1.1.0: verificación en emulador Android 15 del selector SAF (carpeta `Download/SfzPlayer`), grabación WAV + MIDI en la carpeta elegida y en el almacenamiento de la app, extensión `.mid` correcta, reproducción MIDI interna con el instrumento cargado (1 voz activa confirmada), apertura de WAV en el reproductor de medios del sistema (YouTube Music), teclado redimensionable con persistencia (213 dp), siete curvas de velocidad, sonido mecánico del metrónomo, temas Ember/Twilight/Blossom/Sage y editor de tema personalizado en claro y oscuro. También se ejecutó una prueba nativa específica del metrónomo mecánico (sin NaN y con energía de salida).
+- 1.8.0: pruebas unitarias del mapeo formato → extensión/MIME, compilación debug/release, lint y pruebas nativas correctas. Verificados el guardado FLAC/OGG, la auto-reconexión MIDI por ID/nombre y el ancho variable del teclado. La comprobación con un dispositivo MIDI físico y la reproducción de los archivos exportados debe hacerse en hardware.
 - 1.7.0: compilación debug/release, pruebas unitarias y nativas, y lint correctos con la UI 2.0. Se verificaron la persistencia de temas y ajustes, el cambio Studio/Live, el dashboard configurable, los skins del teclado y el modo de 88 teclas. La validación visual final de temas, Material You y TalkBack debe hacerse en dispositivo físico.
 - 1.6.0: pruebas nativas de grabación FLAC/OGG (cabeceras, tamaño y frames), de la aritmética de moduladores SF2, de las fuentes de modulación y del resto del motor; compilación debug/release, lint y pruebas unitarias correctas. La validación auditiva de FLAC/OGG y la carga de SoundFonts con moduladores personalizados debe hacerse en dispositivo físico.
 - 1.5.0: pruebas unitarias del tracker de MIDI Clock (tempo estable, cambio de tempo y reset), del reenvío de mensajes realtime del parser y del resto de la lógica. Compilación debug/release y lint correctos. La comprobación con un controlador MPE y una fuente de MIDI Clock real debe hacerse en hardware físico.
@@ -399,6 +408,6 @@ tools/generate_demo.py       Generador del instrumento demo
 
 ## English quick reference
 
-SFZ Player 1.7.0 is a signed Android sampler for **SFZ** and **SoundFont2** instruments. It uses a native Oboe low-latency engine with a lock-free audio event queue, atomic instrument snapshots and Android performance hints. It supports WAV/AIFF/FLAC/OGG/MP3 samples, USB/Bluetooth MIDI, MPE, MIDI Clock tempo sync, an SF2 preset picker, a note-on SF2 modulator engine for pmod/imod records, dual-instrument Layer/Split performance, MIDI Learn, favorites/setlist with Program Change, per-instrument settings, a serial effects chain with a 10-band master EQ, a block-detected stereo compressor, a configurable output limiter with optional lookahead and a resonant multimode filter, phaser, tremolo, chorus, delay and reverb, effect presets with JSON import/export, a configurable metronome with seven sounds including a mechanical tick-tock, seven velocity curves, a resizable on-screen piano with skins and an optional 88-key mode, and optional WAV 16/24/float, FLAC 24-bit or OGG Vorbis + MIDI recording to app storage or any SAF folder (with optional metronome, count-in and a maximum recording duration; a metronome enabled by the count-in stops when recording ends). Polyphony is configurable from 8 to 128 voices; the buffer can be Minimum (one burst), Auto (two bursts) or 64/128/256 frames, with automatic fallback if the device reports dropouts. MIDI recordings play in-app with the loaded instrument; audio recordings open in the default media player. **UI 2.0** adds Studio and Live modes, a configurable Perform dashboard, Material You and 22 theme options, light/dark variants, saved custom themes with JSON import/export, five keyboard skins, adjustable density/text size, Sans/Serif/Mono typography, accessible knobs/faders with TalkBack actions and haptic key feedback. Background audio is kept alive by a mediaPlayback foreground service plus a partial wake lock, so MIDI and the audio engine remain available with the screen off (can be disabled in Settings). Install with `adb install -r sfz-player-1.7.0.apk` on Android 8.0+.
+SFZ Player 1.8.0 is a signed Android sampler for **SFZ** and **SoundFont2** instruments. It uses a native Oboe low-latency engine with a lock-free audio event queue, atomic instrument snapshots and Android performance hints. It supports WAV/AIFF/FLAC/OGG/MP3 samples, USB/Bluetooth MIDI with automatic last-device reconnection, MPE, MIDI Clock tempo sync, an SF2 preset picker, a note-on SF2 modulator engine for pmod/imod records, dual-instrument Layer/Split performance, MIDI Learn, favorites/setlist with Program Change, per-instrument settings, a serial effects chain with a 10-band master EQ, a block-detected stereo compressor, a configurable output limiter with optional lookahead and a resonant multimode filter, phaser, tremolo, chorus, delay and reverb, effect presets with JSON import/export, a configurable metronome with seven sounds including a mechanical tick-tock, seven velocity curves, a resizable on-screen piano with horizontal width/zoom, five skins and an optional 88-key mode, and optional WAV 16/24/float, FLAC 24-bit or OGG Vorbis + MIDI recording with correct extension/MIME handling to app storage or any SAF folder (with optional metronome, count-in and a maximum recording duration; a metronome enabled by the count-in stops when recording ends). Polyphony is configurable from 8 to 128 voices; the buffer can be Minimum (one burst), Auto (two bursts) or 64/128/256 frames, with automatic fallback if the device reports dropouts. MIDI recordings play in-app with the loaded instrument; audio recordings open in the default media player. **UI 2.0** adds Studio and Live modes, a configurable Perform dashboard, Material You and 22 theme options, light/dark variants, saved custom themes with JSON import/export, five keyboard skins, adjustable density/text size, Sans/Serif/Mono typography, accessible knobs/faders with TalkBack actions and haptic key feedback. Background audio is kept alive by a mediaPlayback foreground service plus a partial wake lock, so MIDI and the audio engine remain available with the screen off (can be disabled in Settings). Install with `adb install -r sfz-player-1.8.0.apk` on Android 8.0+.
 
 The release APK is signed with the included demo keystore. Replace the keystore before production distribution.

@@ -100,6 +100,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         viewModel.refreshAudioCapabilities()
+        viewModel.refreshMidi()
     }
 
     override fun onPause() {

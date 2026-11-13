@@ -271,7 +271,8 @@ fun SettingsScreen(
                 settings = settings,
                 onSkin = viewModel::setKeyboardSkin,
                 onFull88 = viewModel::setKeyboardFull88,
-                onNoteLabels = viewModel::setKeyboardNoteLabels
+                onNoteLabels = viewModel::setKeyboardNoteLabels,
+                onZoom = viewModel::setKeyboardZoom
             )
             DashboardSettingsCard(
                 settings = settings,
@@ -1104,7 +1105,8 @@ private fun KeyboardSettingsCard(
     settings: AppSettings,
     onSkin: (KeyboardSkin) -> Unit,
     onFull88: (Boolean) -> Unit,
-    onNoteLabels: (Boolean) -> Unit
+    onNoteLabels: (Boolean) -> Unit,
+    onZoom: (Float) -> Unit
 ) {
     SfzCard {
         CardHeader(
@@ -1136,6 +1138,33 @@ private fun KeyboardSettingsCard(
             selectedIndex = settings.keyboardSkin.ordinal,
             onSelected = { onSkin(KeyboardSkin.entries[it]) },
             accent = MaterialTheme.colorScheme.primary
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = stringResource(R.string.settings_keyboard_width),
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.weight(1f)
+            )
+            StatusChip(
+                text = "${(settings.keyboardZoom * 100).roundToInt()}%",
+                accent = MaterialTheme.colorScheme.primary
+            )
+        }
+        Slider(
+            value = settings.keyboardZoom,
+            onValueChange = onZoom,
+            valueRange = 0.75f..2f,
+            steps = 4,
+            colors = SliderDefaults.colors(
+                thumbColor = MaterialTheme.colorScheme.primary,
+                activeTrackColor = MaterialTheme.colorScheme.primary
+            )
+        )
+        Text(
+            text = stringResource(R.string.settings_keyboard_width_desc),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         ToggleRow(
             title = stringResource(R.string.settings_keyboard_full_88),

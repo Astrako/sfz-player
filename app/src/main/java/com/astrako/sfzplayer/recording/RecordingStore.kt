@@ -90,11 +90,10 @@ class RecordingStore(private val context: Context) {
         val folder = runCatching { DocumentFile.fromTreeUri(context, treeUri) }.getOrNull()
             ?: return null
         if (!folder.canWrite()) return null
-        val mime = when (extension) {
-            "mid" -> "audio/midi"
-            "flac" -> "audio/flac"
-            "ogg" -> "audio/ogg"
-            else -> "audio/wav"
+        val mime = if (extension == "mid" || extension == "midi") {
+            "audio/midi"
+        } else {
+            AudioRecordingFormat.fromExtension(extension)?.mimeType ?: "audio/wav"
         }
         val expectedName = "$baseName.$extension"
         var document = runCatching {
@@ -233,10 +232,10 @@ class RecordingStore(private val context: Context) {
         null
     }.getOrNull()
 
-    fun mimeType(recording: RecordingFile): String = when (recording.extension) {
-        "flac" -> "audio/flac"
-        "ogg" -> "audio/ogg"
-        "mid", "midi" -> "audio/midi"
-        else -> "audio/wav"
-    }
+    fun mimeType(recording: RecordingFile): String =
+        if (recording.extension == "mid" || recording.extension == "midi") {
+            "audio/midi"
+        } else {
+            AudioRecordingFormat.fromExtension(recording.extension)?.mimeType ?: "audio/wav"
+        }
 }

@@ -4,13 +4,13 @@ Android sampler for **SFZ** and **SoundFont2 (SF2)** instruments, built with a n
 
 ## Deliverable
 
-- Signed release APK: [`dist/sfz-player-1.7.0.apk`](dist/sfz-player-1.7.0.apk)
-- SHA-256: [`dist/sfz-player-1.7.0.apk.sha256`](dist/sfz-player-1.7.0.apk.sha256)
+- Signed release APK: [`dist/sfz-player-1.8.0.apk`](dist/sfz-player-1.8.0.apk)
+- SHA-256: [`dist/sfz-player-1.8.0.apk.sha256`](dist/sfz-player-1.8.0.apk.sha256)
 - Signature report: [`dist/APK-SIGNATURE.txt`](dist/APK-SIGNATURE.txt)
 - APK metadata: [`dist/APK-INFO.txt`](dist/APK-INFO.txt)
 - Full documentation: [`dist/README.md`](dist/README.md)
 
-Package: `com.astrako.sfzplayer` · version 1.7.0 · minSdk 26 · targetSdk 35.
+Package: `com.astrako.sfzplayer` · version 1.8.0 · minSdk 26 · targetSdk 35.
 
 ## Highlights
 
@@ -20,19 +20,19 @@ Package: `com.astrako.sfzplayer` · version 1.7.0 · minSdk 26 · targetSdk 35.
 - Dual-instrument **Layer/Split** performance mode, with per-slot volume and transpose.
 - MIDI Learn for mapping hardware knobs and faders to effect parameters, plus favorites, an ordered setlist and Program Change instrument switching.
 - WAV, AIFF, FLAC, OGG and MP3 samples.
-- USB/Bluetooth MIDI with last-device auto-reconnect, standard CC performance controls (volume, pan, expression, modulation, sustain, soft pedal, brightness, resonance and pitch-bend RPN), channel/poly aftertouch, **MPE** note-per-channel expression and on-screen key feedback.
+- USB/Bluetooth MIDI with automatic reconnection to the last recognized device (by ID or name), standard CC performance controls (volume, pan, expression, modulation, sustain, soft pedal, brightness, resonance and pitch-bend RPN), channel/poly aftertouch, **MPE** note-per-channel expression and on-screen key feedback.
 - **MIDI Clock sync:** follows incoming 24-PPQN clock and updates the metronome tempo with smoothing and a live BPM readout.
 - Audio output capability detection: the sample-rate choices follow the current Android route (built-in jack, USB interface or Bluetooth), so a 48 kHz phone cannot be forced to 96 kHz but a connected 96 kHz USB interface can be selected.
 - Configurable polyphony from 8 to 128 voices and a low-latency buffer setting with Auto, Minimum (one burst) and 64/128/256-frame options; the minimum mode falls back to Auto if the device reports dropouts.
 - Audio focus with graceful note stopping during calls and interruptions.
-- Per-instrument effects/polyphony/velocity/transpose profiles, 16/24-bit and 32-bit-float WAV, FLAC and OGG Vorbis recording, optional metronome in the recording, count-in and local diagnostics export.
+- Per-instrument effects/polyphony/velocity/transpose profiles, 16/24-bit and 32-bit-float WAV, FLAC and OGG Vorbis recording with correct extension/MIME handling, optional metronome in the recording, count-in and local diagnostics export.
 - Ten-band master equalizer, block-detected stereo compressor, configurable output limiter with optional lookahead, resonant low-pass/high-pass/band-pass filter, drive, phaser, tremolo, chorus, delay and reverb, plus effect presets.
 - Preset import/export, undo for effect changes, quick effect toggles for all dynamics processors and MIDI Learn targets for compressor and limiter.
 - Configurable metronome with seven sounds (including a mechanical tick-tock), tap tempo, beats per bar, subdivisions and accent; the metronome auto-enabled by recording count-in stops again when the recording ends.
 - Optional maximum recording duration, accessible knobs/faders with TalkBack actions and haptic feedback.
 - Optional WAV + MIDI recorder with storage-location picker (app storage or any SAF folder), recording browser, sharing and deletion.
 - In-app MIDI playback using the loaded instrument, plus audio playback through the device's default media player.
-- Resizable on-screen keyboard with Classic, Ivory, Wood, Neon and Minimal skins, optional 88-key scrolling mode, note labels, seven MIDI velocity curves and user-defined accent/background/surface colors.
+- Resizable on-screen keyboard with horizontal width/zoom, Classic, Ivory, Wood, Neon and Minimal skins, optional 88-key scrolling mode, note labels, seven MIDI velocity curves and user-defined accent/background/surface colors.
 - **UI 2.0:** Studio and Live modes, configurable Perform dashboard, compact/comfortable/spacious density, adjustable font size and Sans/Serif/Mono typography, TalkBack and haptics.
 - 22 theme options including **Material You**, light/dark variants, OLED Black, High Contrast, Vintage Amp, Studio Console, Synthwave and Paper Score.
 - Saved custom themes with live preview and JSON import/export.

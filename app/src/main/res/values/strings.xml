@@ -585,6 +585,9 @@
     <string name="settings_keyboard_skin_wood">Wood</string>
     <string name="settings_keyboard_skin_neon">Neon</string>
     <string name="settings_keyboard_skin_minimal">Minimal</string>
+    <string name="settings_keyboard_width">Keyboard width</string>
+    <string name="settings_keyboard_width_desc">Drag the right edge of the keyboard or use this slider to widen or narrow it.</string>
+    <string name="keyboard_resize_width">Resize keyboard width</string>
     <string name="settings_keyboard_full_88">Full 88-key keyboard</string>
     <string name="settings_keyboard_full_88_desc">Use a scrollable piano spanning the full MIDI range.</string>
     <string name="settings_keyboard_note_labels">Note labels</string>

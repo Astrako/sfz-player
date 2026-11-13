@@ -188,6 +188,8 @@ fun SfzApp(viewModel: PlayerViewModel) {
                     keyboardSkin = settings.keyboardSkin,
                     keyboardFull88 = settings.keyboardFull88,
                     keyboardNoteLabels = settings.keyboardNoteLabels,
+                    keyboardZoom = settings.keyboardZoom,
+                    onKeyboardZoom = viewModel::setKeyboardZoom,
                     sustain = sustain,
                     octave = octave,
                     touchVelocity = settings.touchVelocity,
@@ -254,6 +256,8 @@ private fun MainShell(
     keyboardSkin: com.astrako.sfzplayer.settings.KeyboardSkin,
     keyboardFull88: Boolean,
     keyboardNoteLabels: Boolean,
+    keyboardZoom: Float,
+    onKeyboardZoom: (Float) -> Unit,
     sustain: Boolean,
     octave: Int,
     touchVelocity: Boolean,
@@ -316,7 +320,9 @@ private fun MainShell(
                 wide = maxWidth >= 700.dp,
                 skin = keyboardSkin,
                 full88 = keyboardFull88,
-                noteLabels = keyboardNoteLabels
+                noteLabels = keyboardNoteLabels,
+                zoom = keyboardZoom,
+                onZoomChange = onKeyboardZoom
             )
         }
         if (wide) {

@@ -582,6 +582,9 @@
     <string name="settings_keyboard_skin_wood">Madera</string>
     <string name="settings_keyboard_skin_neon">Neón</string>
     <string name="settings_keyboard_skin_minimal">Minimalista</string>
+    <string name="settings_keyboard_width">Ancho del teclado</string>
+    <string name="settings_keyboard_width_desc">Arrastra el borde derecho del teclado o usa este deslizador para ampliarlo o reducirlo.</string>
+    <string name="keyboard_resize_width">Redimensionar el ancho del teclado</string>
     <string name="settings_keyboard_full_88">Teclado completo de 88 teclas</string>
     <string name="settings_keyboard_full_88_desc">Usa un piano desplazable que cubre todo el rango MIDI.</string>
     <string name="settings_keyboard_note_labels">Etiquetas de notas</string>

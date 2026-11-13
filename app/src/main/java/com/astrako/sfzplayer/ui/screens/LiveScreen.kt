@@ -328,7 +328,9 @@ fun LiveScreen(
             wide = true,
             skin = settings.keyboardSkin,
             full88 = settings.keyboardFull88,
-            noteLabels = settings.keyboardNoteLabels
+            noteLabels = settings.keyboardNoteLabels,
+            zoom = settings.keyboardZoom,
+            onZoomChange = viewModel::setKeyboardZoom
         )
     }
 }

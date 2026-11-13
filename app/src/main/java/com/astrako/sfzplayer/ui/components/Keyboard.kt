@@ -12,9 +12,12 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -123,12 +126,16 @@ fun KeyboardDock(
     wide: Boolean = false,
     skin: KeyboardSkin = KeyboardSkin.Classic,
     full88: Boolean = false,
-    noteLabels: Boolean = true
+    noteLabels: Boolean = true,
+    zoom: Float = 1f,
+    onZoomChange: (Float) -> Unit = {}
 ) {
     val accent = MaterialTheme.colorScheme.primary
     val density = LocalDensity.current
     val fullKeyboardScroll = rememberScrollState()
     val coroutineScope = rememberCoroutineScope()
+    val currentZoom by rememberUpdatedState(zoom)
+    val currentOnZoomChange by rememberUpdatedState(onZoomChange)
     val keyHeight = if (keyboardHeightDp <= 0) {
         if (compact) 118 else 158
     } else {
@@ -238,6 +245,43 @@ fun KeyboardDock(
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+                if (zoom > 1.001f) {
+                    IconButton(
+                        onClick = {
+                            coroutineScope.launch {
+                                fullKeyboardScroll.animateScrollTo(
+                                    (fullKeyboardScroll.value - 600).coerceAtLeast(0)
+                                )
+                            }
+                        },
+                        modifier = Modifier.size(30.dp)
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                            contentDescription = stringResource(R.string.keyboard_scroll_left),
+                            modifier = Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            coroutineScope.launch {
+                                fullKeyboardScroll.animateScrollTo(
+                                    (fullKeyboardScroll.value + 600)
+                                        .coerceAtMost(fullKeyboardScroll.maxValue)
+                                )
+                            }
+                        },
+                        modifier = Modifier.size(30.dp)
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = stringResource(R.string.keyboard_scroll_right),
+                            modifier = Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             }
             Spacer(Modifier.weight(1f))
             Surface(
@@ -285,10 +329,16 @@ fun KeyboardDock(
                         )
                 )
             }
-            if (full88) {
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(keyHeight.dp + 4.dp)
+            ) {
+                val baseWidth = if (full88) 1976.dp else maxWidth
+                val pianoWidth = (baseWidth * zoom).coerceAtLeast(180.dp)
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth()
+                        .fillMaxSize()
                         .horizontalScroll(fullKeyboardScroll)
                 ) {
                     PianoKeys(
@@ -298,30 +348,40 @@ fun KeyboardDock(
                         onNoteOn = onNoteOn,
                         onNoteOff = onNoteOff,
                         modifier = Modifier
-                            .width(1976.dp)
+                            .width(pianoWidth)
                             .height(keyHeight.dp)
                             .padding(start = 4.dp, end = 4.dp, bottom = 4.dp),
-                        wide = true,
+                        wide = wide,
                         skin = skin,
-                        full88 = true,
+                        full88 = full88,
                         noteLabels = noteLabels
                     )
                 }
-            } else {
-                PianoKeys(
-                    octave = octave,
-                    touchVelocity = touchVelocity,
-                    externalActiveNotes = externalActiveNotes,
-                    onNoteOn = onNoteOn,
-                    onNoteOff = onNoteOff,
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(keyHeight.dp)
-                        .padding(start = 4.dp, end = 4.dp, bottom = 4.dp),
-                    wide = wide,
-                    skin = skin,
-                    noteLabels = noteLabels
-                )
+                        .align(Alignment.CenterEnd)
+                        .fillMaxHeight()
+                        .width(16.dp)
+                        .pointerInput(Unit) {
+                            detectDragGestures { change, dragAmount ->
+                                change.consume()
+                                currentOnZoomChange(
+                                    (currentZoom + dragAmount.x / 500f).coerceIn(0.75f, 2f)
+                                )
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(3.dp)
+                            .height(54.dp)
+                            .background(
+                                accent.copy(alpha = 0.55f),
+                                RoundedCornerShape(50)
+                            )
+                    )
+                }
             }
         } else {
             Spacer(Modifier.height(4.dp))
