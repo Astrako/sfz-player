@@ -63,6 +63,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -134,7 +135,8 @@ fun KeyboardDock(
     zoom: Float = 1f,
     onZoomChange: (Float) -> Unit = {},
     latch: Boolean = false,
-    onLatchChange: (Boolean) -> Unit = {}
+    onLatchChange: (Boolean) -> Unit = {},
+    chordLabel: String? = null
 ) {
     val accent = MaterialTheme.colorScheme.primary
     val density = LocalDensity.current
@@ -352,6 +354,30 @@ fun KeyboardDock(
                             MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
                             RoundedCornerShape(50)
                         )
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(24.dp)
+                    .padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.chord_label),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = chordLabel ?: "—",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (chordLabel != null) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                    }
                 )
             }
             BoxWithConstraints(

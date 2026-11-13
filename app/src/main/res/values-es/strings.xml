@@ -618,6 +618,7 @@
     <string name="settings_arp_latch">Latch</string>
     <string name="settings_arp_latch_desc">Mantiene las notas al soltar las teclas; toca una nota nueva para empezar otro acorde.</string>
     <string name="keyboard_latch">Latch</string>
+    <string name="chord_label">ACORDE</string>
     <string name="live_title">Live</string>
     <string name="live_exit">Salir del modo Live</string>
     <string name="live_quick_effects">Macros</string>

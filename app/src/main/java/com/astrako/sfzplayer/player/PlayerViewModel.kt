@@ -241,6 +241,9 @@ class PlayerViewModel(application: Application) :
     val lastMidi: StateFlow<String?> = _lastMidi.asStateFlow()
     private val _midiMonitor = MutableStateFlow<List<String>>(emptyList())
     val midiMonitor: StateFlow<List<String>> = _midiMonitor.asStateFlow()
+    private val _currentChord = MutableStateFlow<String?>(null)
+    val currentChord: StateFlow<String?> = _currentChord.asStateFlow()
+    private val chordInputCounts = mutableMapOf<Int, Int>()
 
     private val midiClockTracker = MidiClockTracker()
     private var midiClockPulseCount = 0
@@ -1593,6 +1596,7 @@ class PlayerViewModel(application: Application) :
             container.settings.setLastMidiDevice(nextId, nextName)
         }
         _midiActiveNotes.value = emptySet()
+        clearChordNotes()
     }
 
     /**
@@ -1703,6 +1707,7 @@ class PlayerViewModel(application: Application) :
         when (event) {
             is MidiEvent.NoteOn -> {
                 val velocity = settings.value.velocityCurve.apply(event.velocity)
+                addChordNote(event.note)
                 if (settings.value.arpEnabled) {
                     arpNoteOn(event.note, velocity, event.channel)
                 } else {
@@ -1722,6 +1727,7 @@ class PlayerViewModel(application: Application) :
                 )
             }
             is MidiEvent.NoteOff -> {
+                removeChordNote(event.note)
                 if (settings.value.arpEnabled) {
                     arpNoteOff(event.note)
                 } else {
@@ -1803,6 +1809,7 @@ class PlayerViewModel(application: Application) :
 
     override fun onMidiError(message: String) {
         clearMidiActiveNotes()
+        clearChordNotes()
         messageChannel.trySend(message)
     }
 
@@ -1960,6 +1967,27 @@ class PlayerViewModel(application: Application) :
 
     fun toggleSustain() = setSustain(!_sustain.value)
 
+    private fun addChordNote(note: Int) {
+        chordInputCounts[note] = (chordInputCounts[note] ?: 0) + 1
+        refreshChord()
+    }
+
+    private fun removeChordNote(note: Int) {
+        val count = chordInputCounts[note] ?: return
+        if (count <= 1) chordInputCounts.remove(note) else chordInputCounts[note] = count - 1
+        refreshChord()
+    }
+
+    private fun refreshChord() {
+        val notes = if (settings.value.arpEnabled) arpHeld.keys else chordInputCounts.keys
+        _currentChord.value = ChordDetector.display(notes)
+    }
+
+    private fun clearChordNotes() {
+        chordInputCounts.clear()
+        _currentChord.value = null
+    }
+
     private fun releaseArpNote() {
         val note = arpNote ?: return
         arpNote = null
@@ -1975,6 +2003,7 @@ class PlayerViewModel(application: Application) :
             arpHeld.clear()
             physicalHeld.clear()
         }
+        refreshChord()
     }
 
     private fun arpNoteOn(note: Int, velocity: Int, channel: Int) {
@@ -1986,6 +2015,7 @@ class PlayerViewModel(application: Application) :
             }
             physicalHeld.add(note)
             arpHeld[note] = ArpHeldNote(note, velocity, channel)
+            refreshChord()
             if (arpJob?.isActive != true) startArp()
         }
     }
@@ -1993,7 +2023,7 @@ class PlayerViewModel(application: Application) :
     private fun arpNoteOff(note: Int) {
         physicalHeld.remove(note)
         if (!settings.value.keyboardLatch) arpHeld.remove(note)
-        if (arpHeld.isEmpty()) stopArp(clearHeld = false)
+        if (arpHeld.isEmpty()) stopArp(clearHeld = false) else refreshChord()
     }
 
     private fun startArp() {
@@ -2037,6 +2067,7 @@ class PlayerViewModel(application: Application) :
 
     fun touchNoteOn(note: Int, rawVelocity: Int) {
         val shaped = settings.value.velocityCurve.apply(rawVelocity)
+        addChordNote(note)
         if (settings.value.arpEnabled) {
             arpNoteOn(note, shaped, 0)
             return
@@ -2046,6 +2077,7 @@ class PlayerViewModel(application: Application) :
     }
 
     fun touchNoteOff(note: Int) {
+        removeChordNote(note)
         if (settings.value.arpEnabled) {
             arpNoteOff(note)
             return
@@ -2056,6 +2088,7 @@ class PlayerViewModel(application: Application) :
 
     fun panic() {
         stopArp()
+        clearChordNotes()
         stopMidiPlayback()
         for (channel in 0 until 16) {
             engine.controlChange(channel, 121, 0)
@@ -2385,11 +2418,12 @@ class PlayerViewModel(application: Application) :
             arpHeld.keys.retainAll(physicalHeld)
             if (arpHeld.isEmpty()) stopArp(clearHeld = false)
         }
+        refreshChord()
     }
 
     fun setArpEnabled(enabled: Boolean) {
         container.settings.update { it.copy(arpEnabled = enabled) }
-        if (!enabled) stopArp()
+        if (!enabled) stopArp() else refreshChord()
     }
 
     fun setArpRate(rate: Int) {
@@ -2478,6 +2512,7 @@ class PlayerViewModel(application: Application) :
         _sustain.value = false
         engine.controlChange(0, 64, 0)
         clearMidiActiveNotes()
+        clearChordNotes()
         countInJob?.cancel()
         countInJob = null
         if (!_recorder.value.active) stopCountInMetronomeIfNeeded()
@@ -2497,6 +2532,7 @@ class PlayerViewModel(application: Application) :
         saveCurrentProfileNow()
         profileSaveJob?.cancel()
         stopArp()
+        clearChordNotes()
         stopMidiPlayback()
         if (_recorder.value.active) stopRecording()
         countInJob?.cancel()

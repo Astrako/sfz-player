@@ -621,6 +621,7 @@
     <string name="settings_arp_latch">Latch</string>
     <string name="settings_arp_latch_desc">Keep notes sounding after releasing the keys; play a new note to start a new chord.</string>
     <string name="keyboard_latch">Latch</string>
+    <string name="chord_label">CHORD</string>
     <string name="live_title">Live</string>
     <string name="live_exit">Exit Live mode</string>
     <string name="live_quick_effects">Macros</string>

@@ -82,6 +82,7 @@ fun LiveScreen(
     val sustain by viewModel.sustain.collectAsStateWithLifecycle()
     val keyboardVisible by viewModel.keyboardVisible.collectAsStateWithLifecycle()
     val midiActiveNotes by viewModel.midiActiveNotes.collectAsStateWithLifecycle()
+    val currentChord by viewModel.currentChord.collectAsStateWithLifecycle()
     val macros = listOf(
         LiveMacro(Fx.FilterEnabled, R.string.effects_filter, FilterAccent),
         LiveMacro(Fx.DriveEnabled, R.string.effects_drive, DriveAccent),
@@ -349,7 +350,8 @@ fun LiveScreen(
             zoom = settings.keyboardZoom,
             onZoomChange = viewModel::setKeyboardZoom,
             latch = settings.keyboardLatch,
-            onLatchChange = viewModel::setKeyboardLatch
+            onLatchChange = viewModel::setKeyboardLatch,
+            chordLabel = currentChord
         )
     }
 }
