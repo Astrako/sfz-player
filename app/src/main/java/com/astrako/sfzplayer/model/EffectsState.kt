@@ -29,6 +29,11 @@ object Fx {
     const val DriveAmount = "driveAmount"
     const val DriveTone = "driveTone"
 
+    const val LoFiEnabled = "lofiEnabled"
+    const val LoFiMix = "lofiMix"
+    const val LoFiBits = "lofiBits"
+    const val LoFiRate = "lofiRate"
+
     const val FilterEnabled = "filterEnabled"
     const val FilterType = "filterType"
     const val FilterCutoff = "filterCutoff"
@@ -86,6 +91,10 @@ data class EffectsState(
     val driveMix: Float = 0.45f,
     val driveAmount: Float = 0.2f,
     val driveTone: Float = 0.5f,
+    val lofiEnabled: Boolean = false,
+    val lofiMix: Float = 0.5f,
+    val lofiBits: Float = 8f,
+    val lofiRate: Float = 0.25f,
     val filterEnabled: Boolean = false,
     val filterType: Int = 0,
     val filterCutoff: Float = 1200f,
@@ -120,6 +129,7 @@ data class EffectsState(
             chorusEnabled,
             delayEnabled,
             driveEnabled,
+            lofiEnabled,
             filterEnabled,
             phaserEnabled,
             tremoloEnabled,
@@ -135,6 +145,7 @@ data class EffectsState(
         Fx.ChorusEnabled -> chorusEnabled
         Fx.DelayEnabled -> delayEnabled
         Fx.DriveEnabled -> driveEnabled
+        Fx.LoFiEnabled -> lofiEnabled
         Fx.FilterEnabled -> filterEnabled
         Fx.PhaserEnabled -> phaserEnabled
         Fx.TremoloEnabled -> tremoloEnabled
@@ -161,6 +172,9 @@ data class EffectsState(
         Fx.DriveMix -> driveMix
         Fx.DriveAmount -> driveAmount
         Fx.DriveTone -> driveTone
+        Fx.LoFiMix -> lofiMix
+        Fx.LoFiBits -> lofiBits
+        Fx.LoFiRate -> lofiRate
         Fx.FilterType -> filterType.toFloat()
         Fx.FilterCutoff -> filterCutoff
         Fx.FilterResonance -> filterResonance
@@ -185,6 +199,7 @@ data class EffectsState(
         Fx.ChorusEnabled -> if (chorusEnabled) 1f else 0f
         Fx.DelayEnabled -> if (delayEnabled) 1f else 0f
         Fx.DriveEnabled -> if (driveEnabled) 1f else 0f
+        Fx.LoFiEnabled -> if (lofiEnabled) 1f else 0f
         Fx.FilterEnabled -> if (filterEnabled) 1f else 0f
         Fx.PhaserEnabled -> if (phaserEnabled) 1f else 0f
         Fx.TremoloEnabled -> if (tremoloEnabled) 1f else 0f
@@ -219,6 +234,10 @@ data class EffectsState(
         Fx.DriveMix -> copy(driveMix = value.coerceIn(0f, 1f))
         Fx.DriveAmount -> copy(driveAmount = value.coerceIn(0f, 1f))
         Fx.DriveTone -> copy(driveTone = value.coerceIn(0f, 1f))
+        Fx.LoFiEnabled -> copy(lofiEnabled = value >= 0.5f)
+        Fx.LoFiMix -> copy(lofiMix = value.coerceIn(0f, 1f))
+        Fx.LoFiBits -> copy(lofiBits = value.coerceIn(4f, 16f))
+        Fx.LoFiRate -> copy(lofiRate = value.coerceIn(0.05f, 1f))
         Fx.FilterEnabled -> copy(filterEnabled = value >= 0.5f)
         Fx.FilterType -> copy(filterType = value.roundToInt().coerceIn(0, 2))
         Fx.FilterCutoff -> copy(filterCutoff = value.coerceIn(20f, 18000f))
@@ -279,6 +298,10 @@ data class EffectsState(
         put("driveMix", driveMix.toDouble())
         put("driveAmount", driveAmount.toDouble())
         put("driveTone", driveTone.toDouble())
+        put("lofiEnabled", lofiEnabled)
+        put("lofiMix", lofiMix.toDouble())
+        put("lofiBits", lofiBits.toDouble())
+        put("lofiRate", lofiRate.toDouble())
         put("filterEnabled", filterEnabled)
         put("filterType", filterType)
         put("filterCutoff", filterCutoff.toDouble())
@@ -352,6 +375,10 @@ data class EffectsState(
                 driveMix = json.optDouble("driveMix", 0.45).toFloat(),
                 driveAmount = json.optDouble("driveAmount", 0.2).toFloat(),
                 driveTone = json.optDouble("driveTone", 0.5).toFloat(),
+                lofiEnabled = json.optBoolean("lofiEnabled", false),
+                lofiMix = json.optDouble("lofiMix", 0.5).toFloat(),
+                lofiBits = json.optDouble("lofiBits", 8.0).toFloat().coerceIn(4f, 16f),
+                lofiRate = json.optDouble("lofiRate", 0.25).toFloat().coerceIn(0.05f, 1f),
                 filterEnabled = json.optBoolean("filterEnabled", false),
                 filterType = json.optInt("filterType", 0).coerceIn(0, 2),
                 filterCutoff = json.optDouble("filterCutoff", 1200.0).toFloat(),
@@ -395,6 +422,7 @@ data class EffectsState(
             chorusEnabled = false,
             delayEnabled = false,
             driveEnabled = false,
+            lofiEnabled = false,
             filterEnabled = false,
             phaserEnabled = false,
             tremoloEnabled = false,

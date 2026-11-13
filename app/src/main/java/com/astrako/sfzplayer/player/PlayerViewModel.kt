@@ -70,6 +70,7 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlin.random.Random
 
 data class Telemetry(
     val meterLeft: Float = 0f,
@@ -101,6 +102,12 @@ data class ImportUiState(
     val done: Int = 0,
     val total: Int = 0,
     val currentName: String? = null
+)
+
+private data class ArpHeldNote(
+    val note: Int,
+    val velocity: Int,
+    val channel: Int
 )
 
 data class RecorderUiState(
@@ -232,6 +239,8 @@ class PlayerViewModel(application: Application) :
 
     private val _lastMidi = MutableStateFlow<String?>(null)
     val lastMidi: StateFlow<String?> = _lastMidi.asStateFlow()
+    private val _midiMonitor = MutableStateFlow<List<String>>(emptyList())
+    val midiMonitor: StateFlow<List<String>> = _midiMonitor.asStateFlow()
 
     private val midiClockTracker = MidiClockTracker()
     private var midiClockPulseCount = 0
@@ -267,6 +276,11 @@ class PlayerViewModel(application: Application) :
     private var countInJob: Job? = null
     private val countInMetronomeGuard = CountInMetronomeGuard()
     private var audioJob: Job? = null
+    private val arpHeld = mutableMapOf<Int, ArpHeldNote>()
+    private val physicalHeld = mutableSetOf<Int>()
+    private var arpJob: Job? = null
+    private var arpNote: ArpHeldNote? = null
+    private val arpRandom = Random(System.nanoTime())
     private var pendingAudioTemp: File? = null
     private var pendingAudioExtension = "wav"
     private var pendingMidiTemp: File? = null
@@ -912,6 +926,12 @@ class PlayerViewModel(application: Application) :
                 driveAmount = d.driveAmount,
                 driveTone = d.driveTone
             )
+            "lofi" -> e.copy(
+                lofiEnabled = d.lofiEnabled,
+                lofiMix = d.lofiMix,
+                lofiBits = d.lofiBits,
+                lofiRate = d.lofiRate
+            )
             "filter" -> e.copy(
                 filterEnabled = d.filterEnabled,
                 filterType = d.filterType,
@@ -1486,6 +1506,62 @@ class PlayerViewModel(application: Application) :
         }
     }
 
+    fun exportBackup(uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val exported = runCatching {
+                val root = JSONObject().apply {
+                    put("version", 1)
+                    put("settings", container.settings.exportJson())
+                    put("presets", JSONObject(container.presets.exportJson()))
+                    put("themes", JSONObject(container.themes.exportJson()))
+                }
+                context.contentResolver.openOutputStream(uri)?.use { output ->
+                    output.write(root.toString(2).toByteArray(Charsets.UTF_8))
+                } != null
+            }.getOrDefault(false)
+            messageChannel.trySend(
+                context.getString(
+                    if (exported) R.string.backup_exported else R.string.backup_export_failed
+                )
+            )
+        }
+    }
+
+    fun importBackup(uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val root = runCatching {
+                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use {
+                    JSONObject(it.readText())
+                }
+            }.getOrNull()
+            val imported = root != null && runCatching {
+                root.optJSONObject("settings")?.let { container.settings.importJson(it) }
+                root.optJSONObject("presets")?.let { container.presets.importJson(it.toString()) }
+                root.optJSONObject("themes")?.let { container.themes.importJson(it.toString()) }
+                true
+            }.getOrDefault(false)
+            if (imported) {
+                withContext(Dispatchers.Main) {
+                    val restored = container.settings.settings.value
+                    val effects = container.settings.loadEffects()
+                    _effects.value = effects
+                    _baseEffects.value = effects
+                    _activePresetId.value = null
+                    engine.applyEffects(effects)
+                    metronomeController.reset(restored)
+                    applyMpePitchBendRanges()
+                    startAudioEngine()
+                    syncBackgroundAudio()
+                }
+            }
+            messageChannel.trySend(
+                context.getString(
+                    if (imported) R.string.backup_imported else R.string.backup_import_failed
+                )
+            )
+        }
+    }
+
     // ---------------------------------------------------------------- MIDI
 
     fun refreshMidi() {
@@ -1623,14 +1699,19 @@ class PlayerViewModel(application: Application) :
 
     override fun onMidiEvent(event: MidiEvent) {
         if (!channelAllowed(event.channel)) return
+        logMidiEvent(event)
         when (event) {
             is MidiEvent.NoteOn -> {
                 val velocity = settings.value.velocityCurve.apply(event.velocity)
-                engine.noteOn(event.note, velocity, event.channel)
-                if (event.velocity <= 0) {
-                    midiRecorder.noteOff(event.note, event.channel)
+                if (settings.value.arpEnabled) {
+                    arpNoteOn(event.note, velocity, event.channel)
                 } else {
-                    midiRecorder.noteOn(event.note, event.velocity, event.channel)
+                    engine.noteOn(event.note, velocity, event.channel)
+                    if (event.velocity <= 0) {
+                        midiRecorder.noteOff(event.note, event.channel)
+                    } else {
+                        midiRecorder.noteOn(event.note, event.velocity, event.channel)
+                    }
                 }
                 ensureMidiNoteVisible(event.note)
                 setMidiActiveNote(event.note, true)
@@ -1641,8 +1722,12 @@ class PlayerViewModel(application: Application) :
                 )
             }
             is MidiEvent.NoteOff -> {
-                engine.noteOff(event.note, event.channel)
-                midiRecorder.noteOff(event.note, event.channel)
+                if (settings.value.arpEnabled) {
+                    arpNoteOff(event.note)
+                } else {
+                    engine.noteOff(event.note, event.channel)
+                    midiRecorder.noteOff(event.note, event.channel)
+                }
                 setMidiActiveNote(event.note, false)
                 _lastMidi.value = context.getString(R.string.midi_note_off, noteName(event.note))
             }
@@ -1694,6 +1779,26 @@ class PlayerViewModel(application: Application) :
                 _lastMidi.value = context.getString(R.string.midi_pitch_bend, event.value - 8192)
             }
         }
+    }
+
+    private fun logMidiEvent(event: MidiEvent) {
+        val channel = event.channel + 1
+        val line = when (event) {
+            is MidiEvent.NoteOn -> "Note On  ${noteName(event.note)}  v${event.velocity}  ch$channel"
+            is MidiEvent.NoteOff -> "Note Off ${noteName(event.note)}  ch$channel"
+            is MidiEvent.ControlChange ->
+                "CC${event.controller} = ${event.value}  ch$channel"
+            is MidiEvent.ProgramChange -> "Program ${event.program + 1}  ch$channel"
+            is MidiEvent.ChannelPressure -> "Channel pressure ${event.pressure}  ch$channel"
+            is MidiEvent.PolyPressure ->
+                "Poly pressure ${noteName(event.note)} = ${event.pressure}  ch$channel"
+            is MidiEvent.PitchBend -> "Pitch bend ${event.value - 8192}  ch$channel"
+        }
+        _midiMonitor.update { (it + line).takeLast(40) }
+    }
+
+    fun clearMidiMonitor() {
+        _midiMonitor.value = emptyList()
     }
 
     override fun onMidiError(message: String) {
@@ -1828,6 +1933,17 @@ class PlayerViewModel(application: Application) :
         messageChannel.trySend(context.getString(R.string.midi_program_loaded, entry.displayName))
     }
 
+    fun loadSetlistRelative(delta: Int) {
+        val ids = settings.value.setlistIds
+        if (ids.isEmpty()) return
+        val currentId = _currentEntry.value?.id
+        val current = currentId?.let { ids.indexOf(it) }?.takeIf { it >= 0 } ?: 0
+        val next = (current + delta).mod(ids.size)
+        val entry = container.instruments.find(ids[next]) ?: return
+        loadInstrument(entry, slot = 0)
+        messageChannel.trySend(context.getString(R.string.midi_program_loaded, entry.displayName))
+    }
+
     private fun channelAllowed(channel: Int): Boolean {
         if (settings.value.mpeEnabled) return true
         val selected = settings.value.midiChannel
@@ -1844,18 +1960,102 @@ class PlayerViewModel(application: Application) :
 
     fun toggleSustain() = setSustain(!_sustain.value)
 
+    private fun releaseArpNote() {
+        val note = arpNote ?: return
+        arpNote = null
+        engine.noteOff(note.note, note.channel)
+        midiRecorder.noteOff(note.note, note.channel)
+    }
+
+    private fun stopArp(clearHeld: Boolean = true) {
+        arpJob?.cancel()
+        arpJob = null
+        releaseArpNote()
+        if (clearHeld) {
+            arpHeld.clear()
+            physicalHeld.clear()
+        }
+    }
+
+    private fun arpNoteOn(note: Int, velocity: Int, channel: Int) {
+        val current = settings.value
+        if (current.arpEnabled) {
+            if (current.keyboardLatch && physicalHeld.isEmpty() && arpHeld.isNotEmpty()) {
+                releaseArpNote()
+                arpHeld.clear()
+            }
+            physicalHeld.add(note)
+            arpHeld[note] = ArpHeldNote(note, velocity, channel)
+            if (arpJob?.isActive != true) startArp()
+        }
+    }
+
+    private fun arpNoteOff(note: Int) {
+        physicalHeld.remove(note)
+        if (!settings.value.keyboardLatch) arpHeld.remove(note)
+        if (arpHeld.isEmpty()) stopArp(clearHeld = false)
+    }
+
+    private fun startArp() {
+        arpJob = viewModelScope.launch {
+            var step = 0
+            try {
+                while (isActive && arpHeld.isNotEmpty()) {
+                    val notes = arpHeld.values.sortedBy { it.note }
+                    if (notes.isEmpty()) break
+                    val pattern = settings.value.arpPattern
+                    val index = Arpeggiator.index(
+                        pattern, step, notes.size
+                    ) { arpRandom.nextInt(notes.size) }
+                    val beatMs = 60000.0 /
+                        metronomeController.state.value.bpm.coerceAtLeast(30)
+                    val divisor = when (settings.value.arpRate) {
+                        0 -> 1.0
+                        1 -> 2.0
+                        2 -> 4.0
+                        else -> 8.0
+                    }
+                    val stepMs = (beatMs / divisor).roundToInt().coerceAtLeast(20)
+                    val gateMs = (stepMs * settings.value.arpGate)
+                        .roundToInt()
+                        .coerceIn(5, stepMs - 1)
+                    val selected = notes[index]
+                    releaseArpNote()
+                    arpNote = selected
+                    engine.noteOn(selected.note, selected.velocity, selected.channel)
+                    midiRecorder.noteOn(selected.note, selected.velocity, selected.channel)
+                    delay(gateMs.toLong())
+                    releaseArpNote()
+                    delay((stepMs - gateMs).coerceAtLeast(1).toLong())
+                    step++
+                }
+            } finally {
+                releaseArpNote()
+            }
+        }
+    }
+
     fun touchNoteOn(note: Int, rawVelocity: Int) {
         val shaped = settings.value.velocityCurve.apply(rawVelocity)
+        if (settings.value.arpEnabled) {
+            arpNoteOn(note, shaped, 0)
+            return
+        }
         engine.noteOn(note, shaped, 0)
         midiRecorder.noteOn(note, shaped, 0)
     }
 
     fun touchNoteOff(note: Int) {
+        if (settings.value.arpEnabled) {
+            arpNoteOff(note)
+            return
+        }
         engine.noteOff(note, 0)
         midiRecorder.noteOff(note, 0)
     }
 
     fun panic() {
+        stopArp()
         stopMidiPlayback()
         for (channel in 0 until 16) {
             engine.controlChange(channel, 121, 0)
@@ -2179,6 +2379,31 @@ class PlayerViewModel(application: Application) :
         container.settings.update { it.copy(keyboardNoteLabels = enabled) }
     }
 
+    fun setKeyboardLatch(enabled: Boolean) {
+        container.settings.update { it.copy(keyboardLatch = enabled) }
+        if (!enabled) {
+            arpHeld.keys.retainAll(physicalHeld)
+            if (arpHeld.isEmpty()) stopArp(clearHeld = false)
+        }
+    }
+
+    fun setArpEnabled(enabled: Boolean) {
+        container.settings.update { it.copy(arpEnabled = enabled) }
+        if (!enabled) stopArp()
+    }
+
+    fun setArpRate(rate: Int) {
+        container.settings.update { it.copy(arpRate = rate.coerceIn(0, 3)) }
+    }
+
+    fun setArpPattern(pattern: Int) {
+        container.settings.update { it.copy(arpPattern = pattern.coerceIn(0, 3)) }
+    }
+
+    fun setArpGate(gate: Float) {
+        container.settings.update { it.copy(arpGate = gate.coerceIn(0.05f, 0.95f)) }
+    }
+
     fun setDashboardCards(cards: List<String>) {
         container.settings.update {
             it.copy(
@@ -2215,6 +2440,7 @@ class PlayerViewModel(application: Application) :
     }
 
     fun resetSettings() {
+        stopArp()
         val currentId = _currentEntry.value?.id
         container.settings.reset()
         if (currentId != null) container.settings.setLastInstrument(currentId)
@@ -2270,6 +2496,7 @@ class PlayerViewModel(application: Application) :
         super.onCleared()
         saveCurrentProfileNow()
         profileSaveJob?.cancel()
+        stopArp()
         stopMidiPlayback()
         if (_recorder.value.active) stopRecording()
         countInJob?.cancel()

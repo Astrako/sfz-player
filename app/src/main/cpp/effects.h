@@ -87,6 +87,7 @@ private:
     };
 
     void processDrive(float* stereo, int frames);
+    void processLoFi(float* stereo, int frames);
     void processFilter(float* stereo, int frames);
     void processPhaser(float* stereo, int frames);
     void processTremolo(float* stereo, int frames);
@@ -122,6 +123,12 @@ private:
     std::atomic<float> driveMix_{0.45f};
     std::atomic<float> driveAmount_{0.2f};
     std::atomic<float> driveTone_{0.5f};
+
+    // Sample-rate reduction and bit-depth degradation.
+    std::atomic<float> lofiEnabled_{0.0f};
+    std::atomic<float> lofiMix_{0.5f};
+    std::atomic<float> lofiBits_{8.0f};
+    std::atomic<float> lofiRate_{0.25f};
 
     // Resonant multimode filter (state-variable topology).
     std::atomic<float> filterEnabled_{0.0f};
@@ -166,6 +173,13 @@ private:
     float driveToneStateL_ = 0.0f;
     float driveToneStateR_ = 0.0f;
     float driveMixSmoothed_ = 0.0f;
+
+    // Lo-Fi state
+    float lofiHoldL_ = 0.0f;
+    float lofiHoldR_ = 0.0f;
+    float lofiPhase_ = 0.0f;
+    float lofiMixSmoothed_ = 0.0f;
+    float lofiBitsSmoothed_ = 8.0f;
 
     // Filter state
     float filterCutoffSmoothed_ = 1200.0f;

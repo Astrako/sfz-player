@@ -40,9 +40,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -57,10 +59,12 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.astrako.sfzplayer.R
@@ -128,7 +132,9 @@ fun KeyboardDock(
     full88: Boolean = false,
     noteLabels: Boolean = true,
     zoom: Float = 1f,
-    onZoomChange: (Float) -> Unit = {}
+    onZoomChange: (Float) -> Unit = {},
+    latch: Boolean = false,
+    onLatchChange: (Boolean) -> Unit = {}
 ) {
     val accent = MaterialTheme.colorScheme.primary
     val density = LocalDensity.current
@@ -286,6 +292,25 @@ fun KeyboardDock(
             Spacer(Modifier.weight(1f))
             Surface(
                 modifier = Modifier
+                    .clickable { onLatchChange(!latch) },
+                shape = RoundedCornerShape(9.dp),
+                color = if (latch) accent.copy(alpha = 0.16f) else Color.Transparent,
+                contentColor = if (latch) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp,
+                    if (latch) accent.copy(alpha = 0.4f) else MaterialTheme.colorScheme.outlineVariant
+                )
+            ) {
+                Text(
+                    text = stringResource(R.string.keyboard_latch),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (latch) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                )
+            }
+            Spacer(Modifier.width(4.dp))
+            Surface(
+                modifier = Modifier
                     .clickable { onSustainChange(!sustained) },
                 shape = RoundedCornerShape(9.dp),
                 color = if (sustained) accent.copy(alpha = 0.16f) else Color.Transparent,
@@ -406,6 +431,19 @@ private fun PianoKeys(
     val whiteCount = if (full88) 52 else if (wide) 21 else 14
     val accent = MaterialTheme.colorScheme.primary
     val colors = keyboardColors(skin)
+    var keyboardSize by remember { mutableStateOf(IntSize.Zero) }
+    val keys = remember(keyboardSize, baseNote, whiteCount) {
+        if (keyboardSize.width <= 0 || keyboardSize.height <= 0) {
+            emptyList()
+        } else {
+            layoutKeys(
+                keyboardSize.width.toFloat(),
+                keyboardSize.height.toFloat(),
+                baseNote,
+                whiteCount
+            )
+        }
+    }
     val activeNotes = remember { mutableStateMapOf<Int, Int>() }
     val haptics = LocalHapticFeedback.current
     val currentTouchVelocity by rememberUpdatedState(touchVelocity)
@@ -446,11 +484,10 @@ private fun PianoKeys(
 
     Canvas(
         modifier = modifier
-            .pointerInput(baseNote, whiteCount) {
+            .onSizeChanged { keyboardSize = it }
+            .pointerInput(keys) {
                 awaitEachGesture {
                     val height = size.height.toFloat()
-                    val width = size.width.toFloat()
-                    val keys = layoutKeys(width, height, baseNote, whiteCount)
                     val held = mutableMapOf<PointerId, PianoKey>()
 
                     fun keyAt(position: Offset): PianoKey? {
@@ -496,7 +533,6 @@ private fun PianoKeys(
                 }
             }
     ) {
-        val keys = layoutKeys(size.width, size.height, baseNote, whiteCount)
         val whiteWidth = size.width / whiteCount
         val corner = CornerRadius(4.dp.toPx(), 4.dp.toPx())
         drawRoundRect(color = colors.bed, cornerRadius = CornerRadius(12.dp.toPx(), 12.dp.toPx()))

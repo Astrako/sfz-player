@@ -55,6 +55,7 @@ void Voice::start(const Region* region, const Sample* sample, const Instrument* 
     note_ = clampi(note, 0, 127);
     velocity_ = clampi(velocity, 1, 127);
     channel_ = clampi(channel, 0, 15);
+    modState_ = modState;
     outputSampleRate_ = outputSampleRate;
     held_ = held;
     sustained_ = false;
@@ -156,9 +157,9 @@ void Voice::start(const Region* region, const Sample* sample, const Instrument* 
             ? (*region->ampVelCurve)[static_cast<size_t>(velocity_)]
             : std::pow(static_cast<float>(velocity_) / 127.0f,
                        std::max(0.0f, 2.0f * region->ampVelocityTrack / 100.0f));
-    gain_ = region->gainLinear * keytrackGain * randomGain * velocityGain;
-    applySf2Modulators(modState);
-    gain_ *= sf2Gain_;
+    baseGain_ = region->gainLinear * keytrackGain * randomGain * velocityGain;
+    applySf2Modulators(modState_);
+    gain_ = baseGain_ * sf2Gain_;
     const float panNorm = clampf(region->pan / 100.0f + sf2Pan_, -1.0f, 1.0f);
     const float angle = (panNorm + 1.0f) * 0.25f * kPi;
     leftGain_ = std::cos(angle);
@@ -180,17 +181,28 @@ void Voice::start(const Region* region, const Sample* sample, const Instrument* 
     pitchLfoIncrement_ = static_cast<float>(
         (2.0 * kPi * region->pitchLfoFrequency) / outputSampleRate);
     pitchLfoSemitones_ = 0.0f;
-    const float ampLfoDepth = std::fabs(ampLfoDepthDb_);
-    ampLfoMinGain_ = dbToGain(-ampLfoDepth);
-    ampLfoMaxGain_ = dbToGain(ampLfoDepth);
-    ampLfoCenterGain_ = std::max(0.0001f, (ampLfoMinGain_ + ampLfoMaxGain_) * 0.5f);
+    updateAmpLfoRange();
     vibratoIncrement_ = (2.0 * kPi * 5.4) / outputSampleRate;
     updatePitch(outputSampleRate, 0.0f, 0.0f);
     updateFilter(outputSampleRate);
 }
 
+void Voice::updateAmpLfoRange() {
+    const float depth = std::fabs(ampLfoDepthDb_);
+    ampLfoMinGain_ = dbToGain(-depth);
+    ampLfoMaxGain_ = dbToGain(depth);
+    ampLfoCenterGain_ = std::max(0.0001f, (ampLfoMinGain_ + ampLfoMaxGain_) * 0.5f);
+}
+
 void Voice::applySf2Modulators(const Sf2ModSourceState& state) {
     if (region_ == nullptr || region_->sf2Modulators.empty()) return;
+    sf2FilterCents_ = 0.0f;
+    sf2PitchCents_ = 0.0f;
+    sf2Gain_ = 1.0f;
+    sf2Pan_ = 0.0f;
+    ampLfoDepthDb_ = region_->ampLfoDepthDb;
+    filterLfoDepthCents_ = region_->filterLfoDepthCents;
+    pitchLfoDepthCents_ = region_->pitchLfoDepthCents;
     for (const RegionModulator& modulator : region_->sf2Modulators) {
         const float value = sf2ModulatorValue(modulator, state);
         if (!std::isfinite(value) || value == 0.0f) continue;
@@ -229,6 +241,7 @@ void Voice::applySf2Modulators(const Sf2ModSourceState& state) {
     ampLfoDepthDb_ = clampf(ampLfoDepthDb_, -60.0f, 60.0f);
     filterLfoDepthCents_ = clampf(filterLfoDepthCents_, -9600.0f, 9600.0f);
     pitchLfoDepthCents_ = clampf(pitchLfoDepthCents_, -9600.0f, 9600.0f);
+    updateAmpLfoRange();
 }
 
 void Voice::updatePitch(double outputSampleRate, float pitchBendSemitones, float modWheel) {
@@ -336,6 +349,18 @@ void Voice::renderAdd(float* interleavedStereo, int frames, float pitchBendSemit
         slotTranspose_ = clampi(slotTranspose, -48, 48);
         lastSlotTranspose_ = slotTranspose_;
         updatePitch(outputSampleRate_, lastPitchBend_, clampf(lastModWheel_, 0.0f, 1.0f));
+    }
+
+    // Re-evaluate SF2 modulators with the current controller state. This makes
+    // custom CC/pitch-wheel modulators respond on held notes instead of only at
+    // note-on.
+    if (region_->sf2Modulators.empty() == false) {
+        const float range = std::max(0.01f, modState_.pitchWheelRange);
+        modState_.pitchWheel = clampf(pitchBendSemitones / range, -1.0f, 1.0f);
+        applySf2Modulators(modState_);
+        gain_ = baseGain_ * sf2Gain_;
+        updatePitch(outputSampleRate_, pitchBendSemitones, clampf(modWheel, 0.0f, 1.0f));
+        updateFilter(outputSampleRate_);
     }
 
     if (channelFilterCents != lastChannelFilterCents_ ||

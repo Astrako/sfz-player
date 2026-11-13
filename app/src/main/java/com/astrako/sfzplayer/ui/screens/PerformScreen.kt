@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Compress
 import androidx.compose.material.icons.rounded.FilterAlt
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Grain
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Info
@@ -92,6 +93,7 @@ import com.astrako.sfzplayer.ui.theme.DelayAccent
 import com.astrako.sfzplayer.ui.theme.DriveAccent
 import com.astrako.sfzplayer.ui.theme.FilterAccent
 import com.astrako.sfzplayer.ui.theme.LimiterAccent
+import com.astrako.sfzplayer.ui.theme.LoFiAccent
 import com.astrako.sfzplayer.ui.theme.ReverbAccent
 import com.astrako.sfzplayer.ui.theme.TremoloAccent
 
@@ -982,6 +984,14 @@ private fun QuickEffectsCard(
             detail = stringResource(R.string.param_mix) + " " + formatPercent(effects.driveMix),
             accent = DriveAccent,
             icon = { Icon(Icons.Rounded.Bolt, null, tint = DriveAccent, modifier = Modifier.size(17.dp)) }
+        ),
+        QuickEffect(
+            key = Fx.LoFiEnabled,
+            titleRes = R.string.effects_lofi,
+            enabled = effects.lofiEnabled,
+            detail = stringResource(R.string.param_mix) + " " + formatPercent(effects.lofiMix),
+            accent = LoFiAccent,
+            icon = { Icon(Icons.Rounded.Grain, null, tint = LoFiAccent, modifier = Modifier.size(17.dp)) }
         ),
         QuickEffect(
             key = Fx.CompressorEnabled,

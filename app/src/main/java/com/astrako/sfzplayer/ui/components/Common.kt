@@ -351,6 +351,7 @@ fun EffectSummary(
     val labels = buildList {
         if (effects.filterEnabled) add(stringResource(R.string.effects_filter))
         if (effects.driveEnabled) add(stringResource(R.string.effects_drive))
+        if (effects.lofiEnabled) add(stringResource(R.string.effects_lofi))
         if (effects.phaserEnabled) add(stringResource(R.string.effects_phaser))
         if (effects.tremoloEnabled) add(stringResource(R.string.effects_tremolo))
         if (effects.chorusEnabled) add(stringResource(R.string.effects_chorus))

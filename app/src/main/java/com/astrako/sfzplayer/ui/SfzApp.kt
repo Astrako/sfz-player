@@ -190,6 +190,8 @@ fun SfzApp(viewModel: PlayerViewModel) {
                     keyboardNoteLabels = settings.keyboardNoteLabels,
                     keyboardZoom = settings.keyboardZoom,
                     onKeyboardZoom = viewModel::setKeyboardZoom,
+                    keyboardLatch = settings.keyboardLatch,
+                    onKeyboardLatch = viewModel::setKeyboardLatch,
                     sustain = sustain,
                     octave = octave,
                     touchVelocity = settings.touchVelocity,
@@ -258,6 +260,8 @@ private fun MainShell(
     keyboardNoteLabels: Boolean,
     keyboardZoom: Float,
     onKeyboardZoom: (Float) -> Unit,
+    keyboardLatch: Boolean,
+    onKeyboardLatch: (Boolean) -> Unit,
     sustain: Boolean,
     octave: Int,
     touchVelocity: Boolean,
@@ -322,7 +326,9 @@ private fun MainShell(
                 full88 = keyboardFull88,
                 noteLabels = keyboardNoteLabels,
                 zoom = keyboardZoom,
-                onZoomChange = onKeyboardZoom
+                onZoomChange = onKeyboardZoom,
+                latch = keyboardLatch,
+                onLatchChange = onKeyboardLatch
             )
         }
         if (wide) {

@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Compress
 import androidx.compose.material.icons.rounded.FilterAlt
+import androidx.compose.material.icons.rounded.Grain
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Tune
@@ -66,9 +67,11 @@ import com.astrako.sfzplayer.ui.theme.DriveAccent
 import com.astrako.sfzplayer.ui.theme.EqAccent
 import com.astrako.sfzplayer.ui.theme.FilterAccent
 import com.astrako.sfzplayer.ui.theme.LimiterAccent
+import com.astrako.sfzplayer.ui.theme.LoFiAccent
 import com.astrako.sfzplayer.ui.theme.PhaserAccent
 import com.astrako.sfzplayer.ui.theme.ReverbAccent
 import com.astrako.sfzplayer.ui.theme.TremoloAccent
+import kotlin.math.roundToInt
 
 @Composable
 fun EffectsScreen(
@@ -213,6 +216,46 @@ fun EffectsScreen(
                         ),
                         onToggle = { viewModel.toggleEffect(Fx.DriveEnabled) },
                         onReset = { viewModel.resetEffect("drive") },
+                        onParamChange = viewModel::setEffectParam
+                    )
+                    EffectSection(
+                        title = stringResource(R.string.effects_lofi),
+                        subtitle = stringResource(R.string.effects_lofi_desc),
+                        accent = LoFiAccent,
+                        enabled = effects.lofiEnabled,
+                        icon = {
+                            Icon(
+                                Icons.Rounded.Grain,
+                                contentDescription = null,
+                                tint = LoFiAccent,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        },
+                        params = listOf(
+                            EffectParam(
+                                stringResource(R.string.param_mix),
+                                effects.lofiMix,
+                                0f..1f,
+                                ::formatPercent,
+                                Fx.LoFiMix
+                            ),
+                            EffectParam(
+                                stringResource(R.string.param_bits),
+                                effects.lofiBits,
+                                4f..16f,
+                                { "${it.roundToInt()} bit" },
+                                Fx.LoFiBits
+                            ),
+                            EffectParam(
+                                stringResource(R.string.param_sample_rate),
+                                effects.lofiRate,
+                                0.05f..1f,
+                                ::formatPercent,
+                                Fx.LoFiRate
+                            )
+                        ),
+                        onToggle = { viewModel.toggleEffect(Fx.LoFiEnabled) },
+                        onReset = { viewModel.resetEffect("lofi") },
                         onParamChange = viewModel::setEffectParam
                     )
                     EffectSection(
@@ -682,6 +725,7 @@ private fun EffectsIntro(
     val chain = listOf(
         Triple(stringResource(R.string.effects_filter), effects.filterEnabled, FilterAccent),
         Triple(stringResource(R.string.effects_drive), effects.driveEnabled, DriveAccent),
+        Triple(stringResource(R.string.effects_lofi), effects.lofiEnabled, LoFiAccent),
         Triple(stringResource(R.string.effects_phaser), effects.phaserEnabled, PhaserAccent),
         Triple(stringResource(R.string.effects_tremolo), effects.tremoloEnabled, TremoloAccent),
         Triple(stringResource(R.string.effects_chorus), effects.chorusEnabled, ChorusAccent),

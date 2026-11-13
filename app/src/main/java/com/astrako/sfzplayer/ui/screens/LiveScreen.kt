@@ -19,6 +19,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
@@ -232,11 +234,26 @@ fun LiveScreen(
                 )
             }
             SfzCard {
-                Text(
-                    text = stringResource(R.string.live_setlist),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = stringResource(R.string.live_setlist),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = { viewModel.loadSetlistRelative(-1) }) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                            contentDescription = stringResource(R.string.setlist_previous)
+                        )
+                    }
+                    IconButton(onClick = { viewModel.loadSetlistRelative(1) }) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = stringResource(R.string.setlist_next)
+                        )
+                    }
+                }
                 Spacer(Modifier.height(7.dp))
                 if (setlist.isEmpty()) {
                     Text(
@@ -330,7 +347,9 @@ fun LiveScreen(
             full88 = settings.keyboardFull88,
             noteLabels = settings.keyboardNoteLabels,
             zoom = settings.keyboardZoom,
-            onZoomChange = viewModel::setKeyboardZoom
+            onZoomChange = viewModel::setKeyboardZoom,
+            latch = settings.keyboardLatch,
+            onLatchChange = viewModel::setKeyboardLatch
         )
     }
 }

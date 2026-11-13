@@ -165,6 +165,39 @@ void testSf2ModulatorMath() {
     std::cout << "SF2 modulator math: ok\n";
 }
 
+void testLoFiProcessor() {
+    constexpr int sampleRate = 48000;
+    constexpr int frames = 4096;
+    std::vector<float> buffer(static_cast<size_t>(frames) * 2);
+    for (int i = 0; i < frames; ++i) {
+        const float sample = 0.8f * std::sin(
+            2.0f * sfz::kPi * 440.0f * static_cast<float>(i) /
+            static_cast<float>(sampleRate));
+        buffer[static_cast<size_t>(i) * 2] = sample;
+        buffer[static_cast<size_t>(i) * 2 + 1] = sample;
+    }
+    sfz::EffectsProcessor effects;
+    effects.prepare(sampleRate);
+    effects.setParam("reverbEnabled", 0.0f);
+    effects.setParam("compressorEnabled", 0.0f);
+    effects.setParam("limiterEnabled", 0.0f);
+    effects.setParam("lofiEnabled", 1.0f);
+    effects.setParam("lofiBits", 4.0f);
+    effects.setParam("lofiRate", 0.1f);
+    effects.setParam("lofiMix", 1.0f);
+    for (int offset = 0; offset < frames; offset += 256) {
+        effects.process(buffer.data() + static_cast<size_t>(offset) * 2,
+                        std::min(256, frames - offset), 1.0f);
+    }
+    float peak = 0.0f;
+    for (float sample : buffer) {
+        assert(std::isfinite(sample));
+        peak = std::max(peak, std::fabs(sample));
+    }
+    assert(peak <= 0.95f);
+    std::cout << "Lo-Fi processor: ok\n";
+}
+
 void testRecorderFormats() {
     constexpr int sampleRate = 48000;
     constexpr int frames = sampleRate;
@@ -228,6 +261,7 @@ void testSfzMalformedInput() {
 int main() {
     testBufferMath();
     testDynamicsProcessor();
+    testLoFiProcessor();
     testSf2ModulatorMath();
     testRecorderFormats();
     testSfzOpcodes();

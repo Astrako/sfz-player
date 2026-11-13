@@ -83,6 +83,7 @@ fun MidiScreen(
     val connected by viewModel.connectedMidi.collectAsStateWithLifecycle()
     val connecting by viewModel.connectingMidi.collectAsStateWithLifecycle()
     val lastMidi by viewModel.lastMidi.collectAsStateWithLifecycle()
+    val midiMonitor by viewModel.midiMonitor.collectAsStateWithLifecycle()
     val midiClockBpm by viewModel.midiClockBpm.collectAsStateWithLifecycle()
     val sustain by viewModel.sustain.collectAsStateWithLifecycle()
     val midiControls by viewModel.midiControls.collectAsStateWithLifecycle()
@@ -640,6 +641,46 @@ fun MidiScreen(
                 checked = settings.touchVelocity,
                 onCheckedChange = viewModel::setTouchVelocity
             )
+        }
+
+        SfzCard {
+            CardHeader(
+                title = stringResource(R.string.midi_monitor),
+                subtitle = stringResource(R.string.midi_monitor_desc),
+                icon = {
+                    Icon(
+                        Icons.Rounded.GraphicEq,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                },
+                trailing = {
+                    TextButton(onClick = viewModel::clearMidiMonitor) {
+                        Text(stringResource(R.string.action_clear))
+                    }
+                }
+            )
+            Spacer(Modifier.height(10.dp))
+            if (midiMonitor.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.midi_monitor_empty),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    midiMonitor.takeLast(18).reversed().forEach { line ->
+                        Text(
+                            text = line,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
         }
     }
 }

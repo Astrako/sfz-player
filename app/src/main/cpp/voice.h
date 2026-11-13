@@ -62,6 +62,7 @@ private:
     void updatePitch(double outputSampleRate, float pitchBendSemitones, float modWheel);
     void updateFilter(double outputSampleRate);
     void applySf2Modulators(const Sf2ModSourceState& state);
+    void updateAmpLfoRange();
 
     const Region* region_ = nullptr;
     const Sample* sample_ = nullptr;
@@ -133,6 +134,8 @@ private:
     float sf2PitchCents_ = 0.0f;
     float sf2Gain_ = 1.0f;
     float sf2Pan_ = 0.0f;
+    float baseGain_ = 1.0f;
+    Sf2ModSourceState modState_{};
     AdsrEnvelope ampEnvelope_;
     AdsrEnvelope filterEnvelope_;
     StateVariableFilter filterLeft_;

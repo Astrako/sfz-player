@@ -4,13 +4,13 @@ Android sampler for **SFZ** and **SoundFont2 (SF2)** instruments, built with a n
 
 ## Deliverable
 
-- Signed release APK: [`dist/sfz-player-1.8.0.apk`](dist/sfz-player-1.8.0.apk)
-- SHA-256: [`dist/sfz-player-1.8.0.apk.sha256`](dist/sfz-player-1.8.0.apk.sha256)
+- Signed release APK: [`dist/sfz-player-1.9.0.apk`](dist/sfz-player-1.9.0.apk)
+- SHA-256: [`dist/sfz-player-1.9.0.apk.sha256`](dist/sfz-player-1.9.0.apk.sha256)
 - Signature report: [`dist/APK-SIGNATURE.txt`](dist/APK-SIGNATURE.txt)
 - APK metadata: [`dist/APK-INFO.txt`](dist/APK-INFO.txt)
 - Full documentation: [`dist/README.md`](dist/README.md)
 
-Package: `com.astrako.sfzplayer` · version 1.8.0 · minSdk 26 · targetSdk 35.
+Package: `com.astrako.sfzplayer` · version 1.9.0 · minSdk 26 · targetSdk 35.
 
 ## Highlights
 
@@ -27,7 +27,9 @@ Package: `com.astrako.sfzplayer` · version 1.8.0 · minSdk 26 · targetSdk 35.
 - Audio focus with graceful note stopping during calls and interruptions.
 - Per-instrument effects/polyphony/velocity/transpose profiles, 16/24-bit and 32-bit-float WAV, FLAC and OGG Vorbis recording with correct extension/MIME handling, optional metronome in the recording, count-in and local diagnostics export.
 - Ten-band master equalizer, block-detected stereo compressor, configurable output limiter with optional lookahead, resonant low-pass/high-pass/band-pass filter, drive, phaser, tremolo, chorus, delay and reverb, plus effect presets.
-- Preset import/export, undo for effect changes, quick effect toggles for all dynamics processors and MIDI Learn targets for compressor and limiter.
+- Preset import/export, undo for effect changes, quick effect toggles for dynamics and Lo-Fi, and MIDI Learn targets for compressor and limiter.
+- Arpeggiator with rate, pattern, gate and latch; setlist previous/next; live MIDI monitor; full local backup/restore of settings, effects, presets, themes and profiles.
+- Dynamic SF2 modulation from live CC/pitch-wheel changes, not only note-on; cached 88-key geometry and a Lo-Fi bit-depth/sample-rate effect.
 - Configurable metronome with seven sounds (including a mechanical tick-tock), tap tempo, beats per bar, subdivisions and accent; the metronome auto-enabled by recording count-in stops again when the recording ends.
 - Optional maximum recording duration, accessible knobs/faders with TalkBack actions and haptic feedback.
 - Optional WAV + MIDI recorder with storage-location picker (app storage or any SAF folder), recording browser, sharing and deletion.

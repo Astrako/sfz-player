@@ -171,6 +171,10 @@ void EffectsProcessor::reset() {
     driveToneStateL_ = driveToneStateR_ = 0.0f;
     chorusPhase_ = 0.0f;
     driveMixSmoothed_ = driveEnabled_.load() > 0.5f ? driveMix_.load() : 0.0f;
+    lofiHoldL_ = lofiHoldR_ = 0.0f;
+    lofiPhase_ = 0.0f;
+    lofiMixSmoothed_ = lofiEnabled_.load() > 0.5f ? lofiMix_.load() : 0.0f;
+    lofiBitsSmoothed_ = lofiBits_.load();
     chorusMixSmoothed_ = chorusEnabled_.load() > 0.5f ? chorusMix_.load() : 0.0f;
     delayMixSmoothed_ = delayEnabled_.load() > 0.5f ? delayMix_.load() : 0.0f;
     reverbMixSmoothed_ = reverbEnabled_.load() > 0.5f ? reverbMix_.load() : 0.0f;
@@ -238,6 +242,10 @@ void EffectsProcessor::setParam(const std::string& name, float value) {
     else if (name == "driveMix") driveMix_.store(clampf(value, 0.0f, 1.0f));
     else if (name == "driveAmount") driveAmount_.store(clampf(value, 0.0f, 1.0f));
     else if (name == "driveTone") driveTone_.store(clampf(value, 0.0f, 1.0f));
+    else if (name == "lofiEnabled") lofiEnabled_.store(value);
+    else if (name == "lofiMix") lofiMix_.store(clampf(value, 0.0f, 1.0f));
+    else if (name == "lofiBits") lofiBits_.store(clampf(value, 4.0f, 16.0f));
+    else if (name == "lofiRate") lofiRate_.store(clampf(value, 0.05f, 1.0f));
     else if (name == "filterEnabled") filterEnabled_.store(value);
     else if (name == "filterType") filterType_.store(clampf(value, 0.0f, 2.0f));
     else if (name == "filterCutoff") filterCutoff_.store(clampf(value, 20.0f, 18000.0f));
@@ -303,6 +311,10 @@ float EffectsProcessor::getParam(const std::string& name) const {
     if (name == "driveMix") return driveMix_.load();
     if (name == "driveAmount") return driveAmount_.load();
     if (name == "driveTone") return driveTone_.load();
+    if (name == "lofiEnabled") return lofiEnabled_.load();
+    if (name == "lofiMix") return lofiMix_.load();
+    if (name == "lofiBits") return lofiBits_.load();
+    if (name == "lofiRate") return lofiRate_.load();
     if (name == "filterEnabled") return filterEnabled_.load();
     if (name == "filterType") return filterType_.load();
     if (name == "filterCutoff") return filterCutoff_.load();
@@ -338,6 +350,7 @@ float EffectsProcessor::getParam(const std::string& name) const {
 void EffectsProcessor::process(float* interleavedStereo, int frames, float masterGain) {
     if (interleavedStereo == nullptr || frames <= 0) return;
     processDrive(interleavedStereo, frames);
+    processLoFi(interleavedStereo, frames);
     processFilter(interleavedStereo, frames);
     processPhaser(interleavedStereo, frames);
     processTremolo(interleavedStereo, frames);
@@ -371,6 +384,31 @@ void EffectsProcessor::processDrive(float* stereo, int frames) {
         const float mix = driveMixSmoothed_;
         stereo[i * 2] = dryL * (1.0f - mix) + driveToneStateL_ * mix;
         stereo[i * 2 + 1] = dryR * (1.0f - mix) + driveToneStateR_ * mix;
+    }
+}
+
+void EffectsProcessor::processLoFi(float* stereo, int frames) {
+    const float enabled = lofiEnabled_.load() > 0.5f ? 1.0f : 0.0f;
+    const float targetMix = lofiMix_.load() * enabled;
+    lofiMixSmoothed_ += (targetMix - lofiMixSmoothed_) * 0.25f;
+    const float targetBits = enabled ? lofiBits_.load() : 8.0f;
+    lofiBitsSmoothed_ += (targetBits - lofiBitsSmoothed_) * 0.1f;
+    if (lofiMixSmoothed_ < 0.0001f && targetMix < 0.0001f) return;
+
+    const float rate = clampf(lofiRate_.load(), 0.05f, 1.0f);
+    const float levels = std::pow(2.0f, clampf(lofiBitsSmoothed_, 4.0f, 16.0f) - 1.0f);
+    for (int i = 0; i < frames; ++i) {
+        lofiPhase_ += rate;
+        if (lofiPhase_ >= 1.0f) {
+            lofiPhase_ -= 1.0f;
+            lofiHoldL_ = clampf(stereo[i * 2], -1.0f, 1.0f);
+            lofiHoldR_ = clampf(stereo[i * 2 + 1], -1.0f, 1.0f);
+        }
+        const float wetL = std::round(lofiHoldL_ * levels) / levels;
+        const float wetR = std::round(lofiHoldR_ * levels) / levels;
+        const float mix = lofiMixSmoothed_;
+        stereo[i * 2] = stereo[i * 2] * (1.0f - mix) + wetL * mix;
+        stereo[i * 2 + 1] = stereo[i * 2 + 1] * (1.0f - mix) + wetR * mix;
     }
 }
 

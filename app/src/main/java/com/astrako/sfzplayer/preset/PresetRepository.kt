@@ -22,6 +22,7 @@ data class Preset(
             val names = buildList {
                 if (effects.filterEnabled) add("Filter")
                 if (effects.driveEnabled) add("Drive")
+                if (effects.lofiEnabled) add("Lo-Fi")
                 if (effects.phaserEnabled) add("Phaser")
                 if (effects.tremoloEnabled) add("Tremolo")
                 if (effects.chorusEnabled) add("Chorus")

@@ -27,6 +27,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.GridView
@@ -73,6 +75,7 @@ import com.astrako.sfzplayer.audio.AudioCapabilities
 import com.astrako.sfzplayer.audio.AudioOutputRoute
 import com.astrako.sfzplayer.audio.AudioRouteKind
 import com.astrako.sfzplayer.model.EngineStatus
+import com.astrako.sfzplayer.model.formatPercent
 import com.astrako.sfzplayer.player.PlayerViewModel
 import com.astrako.sfzplayer.settings.AppSettings
 import com.astrako.sfzplayer.settings.CustomThemeColors
@@ -121,6 +124,12 @@ fun SettingsScreen(
     val exportThemes = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri -> uri?.let(viewModel::exportThemes) }
+    val importBackup = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri -> uri?.let(viewModel::importBackup) }
+    val exportBackup = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri -> uri?.let(viewModel::exportBackup) }
 
     if (resetDialog) {
         ConfirmDialog(
@@ -274,9 +283,21 @@ fun SettingsScreen(
                 onNoteLabels = viewModel::setKeyboardNoteLabels,
                 onZoom = viewModel::setKeyboardZoom
             )
+            ArpeggiatorCard(
+                settings = settings,
+                onEnabled = viewModel::setArpEnabled,
+                onRate = viewModel::setArpRate,
+                onPattern = viewModel::setArpPattern,
+                onGate = viewModel::setArpGate,
+                onLatch = viewModel::setKeyboardLatch
+            )
             DashboardSettingsCard(
                 settings = settings,
                 onCards = viewModel::setDashboardCards
+            )
+            BackupSettingsCard(
+                onImport = { importBackup.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                onExport = { exportBackup.launch("sfz-player-backup.json") }
             )
             SfzCard {
                 CardHeader(
@@ -1178,6 +1199,124 @@ private fun KeyboardSettingsCard(
             checked = settings.keyboardNoteLabels,
             onCheckedChange = onNoteLabels
         )
+    }
+}
+
+@Composable
+private fun ArpeggiatorCard(
+    settings: AppSettings,
+    onEnabled: (Boolean) -> Unit,
+    onRate: (Int) -> Unit,
+    onPattern: (Int) -> Unit,
+    onGate: (Float) -> Unit,
+    onLatch: (Boolean) -> Unit
+) {
+    SfzCard {
+        CardHeader(
+            title = stringResource(R.string.settings_arp),
+            subtitle = stringResource(R.string.settings_arp_desc),
+            icon = {
+                Icon(
+                    Icons.Rounded.AutoAwesome,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.tertiary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        )
+        Spacer(Modifier.height(12.dp))
+        ToggleRow(
+            title = stringResource(R.string.settings_arp_enabled),
+            subtitle = null,
+            checked = settings.arpEnabled,
+            onCheckedChange = onEnabled
+        )
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = stringResource(R.string.settings_arp_rate),
+            style = MaterialTheme.typography.titleSmall
+        )
+        Spacer(Modifier.height(6.dp))
+        PillSelector(
+            options = listOf("1/4", "1/8", "1/16", "1/32"),
+            selectedIndex = settings.arpRate.coerceIn(0, 3),
+            onSelected = onRate,
+            accent = MaterialTheme.colorScheme.tertiary
+        )
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = stringResource(R.string.settings_arp_pattern),
+            style = MaterialTheme.typography.titleSmall
+        )
+        Spacer(Modifier.height(6.dp))
+        PillSelector(
+            options = listOf(
+                stringResource(R.string.settings_arp_up),
+                stringResource(R.string.settings_arp_down),
+                stringResource(R.string.settings_arp_updown),
+                stringResource(R.string.settings_arp_random)
+            ),
+            selectedIndex = settings.arpPattern.coerceIn(0, 3),
+            onSelected = onPattern,
+            accent = MaterialTheme.colorScheme.tertiary
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = stringResource(R.string.settings_arp_gate),
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.weight(1f)
+            )
+            StatusChip(
+                text = formatPercent(settings.arpGate),
+                accent = MaterialTheme.colorScheme.tertiary
+            )
+        }
+        Slider(
+            value = settings.arpGate,
+            onValueChange = onGate,
+            valueRange = 0.05f..0.95f,
+            colors = SliderDefaults.colors(
+                thumbColor = MaterialTheme.colorScheme.tertiary,
+                activeTrackColor = MaterialTheme.colorScheme.tertiary
+            )
+        )
+        ToggleRow(
+            title = stringResource(R.string.settings_arp_latch),
+            subtitle = stringResource(R.string.settings_arp_latch_desc),
+            checked = settings.keyboardLatch,
+            onCheckedChange = onLatch
+        )
+    }
+}
+
+@Composable
+private fun BackupSettingsCard(
+    onImport: () -> Unit,
+    onExport: () -> Unit
+) {
+    SfzCard {
+        CardHeader(
+            title = stringResource(R.string.settings_backup),
+            subtitle = stringResource(R.string.settings_backup_desc),
+            icon = {
+                Icon(
+                    Icons.Rounded.Backup,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        )
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = onImport) {
+                Text(stringResource(R.string.settings_backup_import))
+            }
+            OutlinedButton(onClick = onExport) {
+                Text(stringResource(R.string.settings_backup_export))
+            }
+        }
     }
 }
 

@@ -153,6 +153,11 @@ data class AppSettings(
     val keyboardSkin: KeyboardSkin = KeyboardSkin.Classic,
     val keyboardFull88: Boolean = false,
     val keyboardNoteLabels: Boolean = true,
+    val keyboardLatch: Boolean = false,
+    val arpEnabled: Boolean = false,
+    val arpRate: Int = 2,
+    val arpPattern: Int = 0,
+    val arpGate: Float = 0.6f,
     val dashboardCards: List<String> = DefaultDashboardCards,
     val lastInstrumentId: String? = null,
     val metronomeBpm: Int = 120,
@@ -238,6 +243,11 @@ class SettingsRepository(context: Context) {
         }.getOrDefault(KeyboardSkin.Classic),
         keyboardFull88 = prefs.getBoolean(KEY_KEYBOARD_FULL_88, false),
         keyboardNoteLabels = prefs.getBoolean(KEY_KEYBOARD_NOTE_LABELS, true),
+        keyboardLatch = prefs.getBoolean(KEY_KEYBOARD_LATCH, false),
+        arpEnabled = prefs.getBoolean(KEY_ARP_ENABLED, false),
+        arpRate = prefs.getInt(KEY_ARP_RATE, 2).coerceIn(0, 3),
+        arpPattern = prefs.getInt(KEY_ARP_PATTERN, 0).coerceIn(0, 3),
+        arpGate = prefs.getFloat(KEY_ARP_GATE, 0.6f).coerceIn(0.05f, 0.95f),
         dashboardCards = parseStringList(prefs.getString(KEY_DASHBOARD_CARDS, null))
             .ifEmpty { DefaultDashboardCards },
         lastInstrumentId = prefs.getString(KEY_LAST_INSTRUMENT, null),
@@ -309,6 +319,11 @@ class SettingsRepository(context: Context) {
             .putString(KEY_KEYBOARD_SKIN, updated.keyboardSkin.name)
             .putBoolean(KEY_KEYBOARD_FULL_88, updated.keyboardFull88)
             .putBoolean(KEY_KEYBOARD_NOTE_LABELS, updated.keyboardNoteLabels)
+            .putBoolean(KEY_KEYBOARD_LATCH, updated.keyboardLatch)
+            .putBoolean(KEY_ARP_ENABLED, updated.arpEnabled)
+            .putInt(KEY_ARP_RATE, updated.arpRate)
+            .putInt(KEY_ARP_PATTERN, updated.arpPattern)
+            .putFloat(KEY_ARP_GATE, updated.arpGate)
             .putString(KEY_DASHBOARD_CARDS, stringListJson(updated.dashboardCards))
             .putString(KEY_LAST_INSTRUMENT, updated.lastInstrumentId)
             .putInt(KEY_METRONOME_BPM, updated.metronomeBpm)
@@ -349,6 +364,39 @@ class SettingsRepository(context: Context) {
 
     fun setLastMidiDevice(id: String?, name: String? = null) = update {
         it.copy(lastMidiDeviceId = id, lastMidiDeviceName = name)
+    }
+
+    fun exportJson(): JSONObject {
+        val root = JSONObject()
+        for ((key, value) in prefs.all) {
+            val entry = JSONObject()
+            when (value) {
+                is Boolean -> entry.put("t", "b").put("v", value)
+                is Int -> entry.put("t", "i").put("v", value)
+                is Long -> entry.put("t", "l").put("v", value)
+                is Float -> entry.put("t", "f").put("v", value.toDouble())
+                is String -> entry.put("t", "s").put("v", value)
+                else -> continue
+            }
+            root.put(key, entry)
+        }
+        return root
+    }
+
+    fun importJson(root: JSONObject) {
+        val editor = prefs.edit().clear()
+        for (key in root.keys()) {
+            val entry = root.optJSONObject(key) ?: continue
+            when (entry.optString("t")) {
+                "b" -> editor.putBoolean(key, entry.optBoolean("v"))
+                "i" -> editor.putInt(key, entry.optInt("v"))
+                "l" -> editor.putLong(key, entry.optLong("v"))
+                "f" -> editor.putFloat(key, entry.optDouble("v").toFloat())
+                "s" -> editor.putString(key, entry.optString("v"))
+            }
+        }
+        editor.apply()
+        _settings.value = load()
     }
 
     fun loadEffects(): EffectsState {
@@ -470,6 +518,11 @@ class SettingsRepository(context: Context) {
         private const val KEY_KEYBOARD_SKIN = "keyboard_skin"
         private const val KEY_KEYBOARD_FULL_88 = "keyboard_full_88"
         private const val KEY_KEYBOARD_NOTE_LABELS = "keyboard_note_labels"
+        private const val KEY_KEYBOARD_LATCH = "keyboard_latch"
+        private const val KEY_ARP_ENABLED = "arp_enabled"
+        private const val KEY_ARP_RATE = "arp_rate"
+        private const val KEY_ARP_PATTERN = "arp_pattern"
+        private const val KEY_ARP_GATE = "arp_gate"
         private const val KEY_DASHBOARD_CARDS = "dashboard_cards"
         private const val KEY_LAST_INSTRUMENT = "last_instrument"
         private const val KEY_EFFECTS = "current_effects"
