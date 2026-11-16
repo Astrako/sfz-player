@@ -16,6 +16,11 @@ struct Sf2ModSourceState {
     float polyPressure = 0.0f;
     float pitchWheel = 0.0f; // -1..1
     float pitchWheelRange = 2.0f;
+    // Bumped by the audio thread whenever a controller or pitch value that
+    // can feed a modulator changes. Voices compare it against the revision
+    // they last evaluated to avoid re-running modulator expressions on every
+    // audio block.
+    uint64_t revision = 0;
 };
 
 inline float sf2SourceValue(uint16_t source, const Sf2ModSourceState& state) {

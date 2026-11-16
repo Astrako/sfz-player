@@ -24,11 +24,7 @@ import com.astrako.sfzplayer.library.ImportException
 import com.astrako.sfzplayer.library.ImportFailure
 import com.astrako.sfzplayer.library.ImportProgress
 import com.astrako.sfzplayer.library.InstrumentEntry
-import com.astrako.sfzplayer.midi.MidiClockTracker
-import com.astrako.sfzplayer.midi.MidiController
 import com.astrako.sfzplayer.midi.MidiDeviceDescriptor
-import com.astrako.sfzplayer.midi.MidiEvent
-import com.astrako.sfzplayer.midi.MidiTransport
 import com.astrako.sfzplayer.model.CurrentInstrument
 import com.astrako.sfzplayer.model.EffectsState
 import com.astrako.sfzplayer.model.EngineStatus
@@ -64,11 +60,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
-import java.util.concurrent.atomic.AtomicLongArray
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.random.Random
 
@@ -110,20 +104,6 @@ private data class ArpHeldNote(
     val channel: Int
 )
 
-data class RecorderUiState(
-    val active: Boolean = false,
-    val audioEnabled: Boolean = true,
-    val midiEnabled: Boolean = true,
-    val audioRecording: Boolean = false,
-    val midiRecording: Boolean = false,
-    val startedAtMs: Long = 0L,
-    val elapsedMs: Long = 0L,
-    val countIn: Boolean = false,
-    val countInRemainingMs: Long = 0L,
-    val audioFile: String? = null,
-    val midiFile: String? = null
-)
-
 data class MidiPlaybackState(
     val active: Boolean = false,
     val recordingKey: String? = null,
@@ -132,20 +112,21 @@ data class MidiPlaybackState(
     val durationMs: Long = 0L
 )
 
-class PlayerViewModel(application: Application) :
-    AndroidViewModel(application), MidiController.Listener {
+class PlayerViewModel(application: Application) : AndroidViewModel(application) {
 
     private val container: AppContainer = (application as SfzApplication).container
     private val context = application.applicationContext
     private val engine = NativeEngine()
     private val audioRoutes = AudioRouteMonitor(context)
-    private val midi = MidiController(context).also { it.listener = this }
 
     val audioCapabilities: StateFlow<com.astrako.sfzplayer.audio.AudioCapabilities> =
         audioRoutes.capabilities
 
     val settings: StateFlow<com.astrako.sfzplayer.settings.AppSettings> =
         container.settings.settings
+
+    private val messageChannel = Channel<String>(Channel.BUFFERED)
+    val messages: Flow<String> = messageChannel.receiveAsFlow()
 
     private val _engineStatus = MutableStateFlow(
         EngineStatus(error = if (engine.available) null else "Native audio engine unavailable")
@@ -201,23 +182,30 @@ class PlayerViewModel(application: Application) :
     private val recordingStore = RecordingStore(context)
     private val midiRecorder = MidiRecorder()
 
-    private val _recordings = MutableStateFlow<List<RecordingFile>>(emptyList())
-    val recordings: StateFlow<List<RecordingFile>> = _recordings.asStateFlow()
-
     private val metronomeController =
         MetronomeController(viewModelScope, container.settings, engine)
     val metronome: StateFlow<MetronomeUiState> = metronomeController.state
 
-    private val _recorder = MutableStateFlow(
-        RecorderUiState(
-            audioEnabled = settings.value.recordAudio,
-            midiEnabled = settings.value.recordMidi
-        )
-    )
-    val recorder: StateFlow<RecorderUiState> = _recorder.asStateFlow()
-
     private val _midiPlayback = MutableStateFlow(MidiPlaybackState())
     val midiPlayback: StateFlow<MidiPlaybackState> = _midiPlayback.asStateFlow()
+
+    private val recorderController = RecorderController(
+        scope = viewModelScope,
+        context = context,
+        settings = settings,
+        updateSettings = { transform -> container.settings.update(transform) },
+        engine = engine,
+        recordingStore = recordingStore,
+        midiRecorder = midiRecorder,
+        metronome = metronomeController,
+        engineReady = { _engineStatus.value.running && engine.available },
+        messages = { messageChannel.trySend(it) },
+        onBeforeDelete = { recording ->
+            if (_midiPlayback.value.recordingKey == recording.key) stopMidiPlayback()
+        }
+    )
+    val recorder: StateFlow<RecorderUiState> = recorderController.recorder
+    val recordings: StateFlow<List<RecordingFile>> = recorderController.recordings
 
     private val _activePresetId = MutableStateFlow<String?>(null)
     val activePresetId: StateFlow<String?> = _activePresetId.asStateFlow()
@@ -228,66 +216,26 @@ class PlayerViewModel(application: Application) :
     private val _sustain = MutableStateFlow(false)
     val sustain: StateFlow<Boolean> = _sustain.asStateFlow()
 
-    private val _midiControls = MutableStateFlow(MidiControlState())
-    val midiControls: StateFlow<MidiControlState> = _midiControls.asStateFlow()
-
     private val _keyboardVisible = MutableStateFlow(true)
     val keyboardVisible: StateFlow<Boolean> = _keyboardVisible.asStateFlow()
 
     private val _octave = MutableStateFlow(3)
     val octave: StateFlow<Int> = _octave.asStateFlow()
 
-    private val _lastMidi = MutableStateFlow<String?>(null)
-    val lastMidi: StateFlow<String?> = _lastMidi.asStateFlow()
-    private val _midiMonitor = MutableStateFlow<List<String>>(emptyList())
-    val midiMonitor: StateFlow<List<String>> = _midiMonitor.asStateFlow()
     private val _currentChord = MutableStateFlow<String?>(null)
     val currentChord: StateFlow<String?> = _currentChord.asStateFlow()
     private val chordInputCounts = mutableMapOf<Int, Int>()
-
-    private val midiClockTracker = MidiClockTracker()
-    private var midiClockPulseCount = 0
-    private val _midiClockBpm = MutableStateFlow(0f)
-    val midiClockBpm: StateFlow<Float> = _midiClockBpm.asStateFlow()
-
-    private val _midiLearnTarget = MutableStateFlow<String?>(null)
-    val midiLearnTarget: StateFlow<String?> = _midiLearnTarget.asStateFlow()
-    private val _midiMappings = MutableStateFlow(container.settings.settings.value.midiMappings)
-    val midiMappings: StateFlow<List<MidiMapping>> = _midiMappings.asStateFlow()
-
-    private val _needsBluetoothPermission = MutableStateFlow(checkBluetoothPermission())
-    val needsBluetoothPermission: StateFlow<Boolean> = _needsBluetoothPermission.asStateFlow()
-
-    private val _midiSupported = MutableStateFlow(midi.isAvailable)
-    val midiSupported: StateFlow<Boolean> = _midiSupported.asStateFlow()
-
-    val midiDevices: StateFlow<List<MidiDeviceDescriptor>> = midi.devices
-    val connectedMidi: StateFlow<Set<String>> = midi.connected
-    val connectingMidi: StateFlow<Set<String>> = midi.connecting
-
-    private val _midiActiveNotes = MutableStateFlow<Set<Int>>(emptySet())
-    val midiActiveNotes: StateFlow<Set<Int>> = _midiActiveNotes.asStateFlow()
-
-    private val messageChannel = Channel<String>(Channel.BUFFERED)
-    val messages: Flow<String> = messageChannel.receiveAsFlow()
 
     private var loadJob: Job? = null
     private var importJob: Job? = null
     private var effectsSaveJob: Job? = null
     private var profileSaveJob: Job? = null
-    private var recorderTimerJob: Job? = null
-    private var countInJob: Job? = null
-    private val countInMetronomeGuard = CountInMetronomeGuard()
     private var audioJob: Job? = null
     private val arpHeld = mutableMapOf<Int, ArpHeldNote>()
     private val physicalHeld = mutableSetOf<Int>()
     private var arpJob: Job? = null
     private var arpNote: ArpHeldNote? = null
     private val arpRandom = Random(System.nanoTime())
-    private var pendingAudioTemp: File? = null
-    private var pendingAudioExtension = "wav"
-    private var pendingMidiTemp: File? = null
-    private var pendingBaseName: String = ""
     private var midiPlaybackJob: Job? = null
     private var midiPlaybackTicker: Job? = null
     private var playbackGeneration = 0
@@ -302,9 +250,6 @@ class PlayerViewModel(application: Application) :
     private val waveformA = FloatArray(Telemetry.WAVEFORM_POINTS)
     private val waveformB = FloatArray(Telemetry.WAVEFORM_POINTS)
     private var waveformUseA = true
-    private val midiActiveMask = AtomicLongArray(2)
-    private var lastMidiMask0 = 0L
-    private var lastMidiMask1 = 0L
     private val audioFocus = AudioFocusManager(context) { lost ->
         if (lost) {
             engine.allSoundOff()
@@ -313,21 +258,108 @@ class PlayerViewModel(application: Application) :
         }
     }
 
+    private val midiHost = object : MidiInputHost {
+        override fun onMidiNoteOn(
+            note: Int,
+            shapedVelocity: Int,
+            rawVelocity: Int,
+            channel: Int
+        ) {
+            addChordNote(note)
+            if (settings.value.arpEnabled) {
+                arpNoteOn(note, shapedVelocity, channel)
+            } else {
+                engine.noteOn(note, shapedVelocity, channel)
+                midiRecorder.noteOn(note, rawVelocity, channel)
+            }
+            ensureMidiNoteVisible(note)
+        }
+
+        override fun onMidiNoteOff(note: Int, channel: Int) {
+            removeChordNote(note)
+            if (settings.value.arpEnabled) {
+                arpNoteOff(note)
+            } else {
+                engine.noteOff(note, channel)
+                midiRecorder.noteOff(note, channel)
+            }
+        }
+
+        override fun onMidiControlChange(controller: Int, value: Int, channel: Int) {
+            engine.controlChange(channel, controller, value)
+            midiRecorder.controlChange(controller, value, channel)
+        }
+
+        override fun onMidiProgramChange(program: Int, channel: Int) {
+            loadSetlistProgram(program)
+        }
+
+        override fun onMidiChannelPressure(pressure: Int, channel: Int) {
+            engine.controlChange(channel, 1, pressure)
+            engine.channelPressure(channel, pressure)
+        }
+
+        override fun onMidiPolyPressure(note: Int, pressure: Int, channel: Int) {
+            engine.controlChange(channel, 1, pressure)
+            engine.polyPressure(note, pressure, channel)
+        }
+
+        override fun onMidiPitchBend(value: Int, channel: Int) {
+            engine.pitchBend(channel, value)
+            midiRecorder.pitchBend(value, channel)
+        }
+
+        override fun onMidiSustain(pedal: Boolean) {
+            _sustain.value = pedal
+        }
+
+        override fun onMidiClockTempo(bpm: Int) {
+            setMetronomeBpm(bpm)
+        }
+
+        override fun onMidiEffectParam(key: String, value: Float) {
+            setEffectParam(key, value)
+        }
+
+        override fun onMidiDisconnected() {
+            clearChordNotes()
+        }
+
+        override fun onMidiError(message: String) {
+            clearChordNotes()
+            messageChannel.trySend(message)
+        }
+    }
+
+    private val midiInput = MidiInputController(
+        scope = viewModelScope,
+        context = context,
+        settings = container.settings,
+        engine = engine,
+        checkBluetoothPermission = { checkBluetoothPermission() },
+        messages = { messageChannel.trySend(it) },
+        host = midiHost
+    )
+
+    val midiControls: StateFlow<MidiControlState> = midiInput.midiControls
+    val lastMidi: StateFlow<String?> = midiInput.lastMidi
+    val midiMonitor: StateFlow<List<String>> = midiInput.midiMonitor
+    val midiClockBpm: StateFlow<Float> = midiInput.midiClockBpm
+    val midiLearnTarget: StateFlow<String?> = midiInput.midiLearnTarget
+    val midiMappings: StateFlow<List<MidiMapping>> = midiInput.midiMappings
+    val needsBluetoothPermission: StateFlow<Boolean> = midiInput.needsBluetoothPermission
+    val midiSupported: StateFlow<Boolean> = midiInput.midiSupported
+    val midiDevices: StateFlow<List<MidiDeviceDescriptor>> = midiInput.midiDevices
+    val connectedMidi: StateFlow<Set<String>> = midiInput.connectedMidi
+    val connectingMidi: StateFlow<Set<String>> = midiInput.connectingMidi
+    val midiActiveNotes: StateFlow<Set<Int>> = midiInput.midiActiveNotes
+
     init {
-        midi.refresh()
-        _needsBluetoothPermission.value = checkBluetoothPermission()
-        ensureLastMidiConnected()
         if (settings.value.audioFocus) audioFocus.request()
         startAudioEngine()
         restoreLastInstrument()
         refreshRecordings()
         viewModelScope.launch { pollTelemetry() }
-        viewModelScope.launch {
-            while (isActive) {
-                delay(33)
-                publishMidiActiveNotes()
-            }
-        }
         viewModelScope.launch {
             audioRoutes.capabilities.collect { capabilities ->
                 val selected = settings.value.sampleRate
@@ -343,18 +375,6 @@ class PlayerViewModel(application: Application) :
                 lastAudioRouteId = routeId
                 lastAudioRouteKnown = true
                 if (rateNoLongerSupported || routeChanged) restartAudio()
-            }
-        }
-        viewModelScope.launch {
-            midi.devices.collect {
-                ensureLastMidiConnected()
-            }
-        }
-        viewModelScope.launch {
-            midi.connected.collect { ids ->
-                if (ids.isEmpty()) {
-                    _midiActiveNotes.value = emptySet()
-                }
             }
         }
     }
@@ -397,7 +417,7 @@ class PlayerViewModel(application: Application) :
                 )
             }
             _engineStatus.value = status
-            _midiControls.value = MidiControlState()
+            midiInput.resetControls()
             _sustain.value = false
             if (status.running) {
                 engine.applyEffects(_effects.value)
@@ -443,11 +463,8 @@ class PlayerViewModel(application: Application) :
     }
 
     fun restartAudio() {
-        if (_recorder.value.active) stopRecording()
-        countInJob?.cancel()
-        countInJob = null
-        _recorder.update { it.copy(countIn = false, countInRemainingMs = 0L) }
-        stopCountInMetronomeIfNeeded()
+        if (recorder.value.active) stopRecording()
+        recorderController.cancelCountIn()
         startAudioEngine()
         messageChannel.trySend(context.getString(R.string.settings_audio_restarted))
     }
@@ -509,7 +526,7 @@ class PlayerViewModel(application: Application) :
             saveCurrentProfileNow()
             loadJob?.cancel()
             stopMidiPlayback()
-            _midiActiveNotes.value = emptySet()
+            clearMidiActiveNotes()
             loadJob = viewModelScope.launch {
                 loadInstrumentInternal(entry, presetIndex, targetSlot)
             }
@@ -698,7 +715,7 @@ class PlayerViewModel(application: Application) :
         secondaryLoadJob?.cancel()
         stopMidiPlayback()
         engine.allSoundOff()
-        _midiActiveNotes.value = emptySet()
+        clearMidiActiveNotes()
         engine.unloadInstrument()
         _currentEntry.value = null
         _currentInstrument.value = null
@@ -1007,262 +1024,19 @@ class PlayerViewModel(application: Application) :
 
     // ------------------------------------------------------------- recorder
 
-    fun setRecordAudio(enabled: Boolean) {
-        if (_recorder.value.active) return
-        _recorder.update { it.copy(audioEnabled = enabled) }
-        container.settings.update { it.copy(recordAudio = enabled) }
-    }
+    fun setRecordAudio(enabled: Boolean) = recorderController.setRecordAudio(enabled)
 
-    fun setRecordMidi(enabled: Boolean) {
-        if (_recorder.value.active) return
-        _recorder.update { it.copy(midiEnabled = enabled) }
-        container.settings.update { it.copy(recordMidi = enabled) }
-    }
+    fun setRecordMidi(enabled: Boolean) = recorderController.setRecordMidi(enabled)
 
-    fun refreshRecordings() {
-        viewModelScope.launch(Dispatchers.IO) {
-            val tree = settings.value.recordingTreeUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
-            _recordings.value = recordingStore.list(tree)
-        }
-    }
+    fun refreshRecordings() = recorderController.refreshRecordings()
 
-    fun recordingFolderLabel(): String {
-        val tree = settings.value.recordingTreeUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
-        return recordingStore.folderLabel(tree)
-    }
+    fun recordingFolderLabel(): String = recorderController.recordingFolderLabel()
 
-    fun deleteRecording(recording: RecordingFile) {
-        if (_midiPlayback.value.recordingKey == recording.key) stopMidiPlayback()
-        viewModelScope.launch(Dispatchers.IO) {
-            val deleted = recordingStore.delete(recording)
-            val tree = settings.value.recordingTreeUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
-            _recordings.value = recordingStore.list(tree)
-            if (deleted) {
-                _recorder.update {
-                    it.copy(
-                        audioFile = it.audioFile?.takeUnless { file -> file == recording.name },
-                        midiFile = it.midiFile?.takeUnless { file -> file == recording.name }
-                    )
-                }
-            }
-            messageChannel.trySend(
-                context.getString(
-                    if (deleted) R.string.recorder_deleted else R.string.recorder_delete_failed
-                )
-            )
-        }
-    }
+    fun deleteRecording(recording: RecordingFile) = recorderController.deleteRecording(recording)
 
-    fun startRecording() {
-        val current = _recorder.value
-        if (current.active || current.countIn) return
-        countInMetronomeGuard.clear()
-        if (!current.audioEnabled && !current.midiEnabled) {
-            messageChannel.trySend(context.getString(R.string.recorder_select_track))
-            return
-        }
-        val countInBars = settings.value.recordCountInBars
-        if (countInBars > 0) {
-            val metronome = metronomeController.state.value
-            if (countInMetronomeGuard.begin(metronome.enabled)) {
-                setMetronomeEnabled(true)
-            }
-            val beatMs = 60000L / metronome.bpm.coerceAtLeast(30)
-            val totalMs = beatMs * metronome.beatsPerBar.coerceAtLeast(1) * countInBars
-            countInJob?.cancel()
-            countInJob = viewModelScope.launch {
-                val start = SystemClock.elapsedRealtime()
-                _recorder.update {
-                    it.copy(countIn = true, countInRemainingMs = totalMs)
-                }
-                while (isActive) {
-                    val elapsed = SystemClock.elapsedRealtime() - start
-                    val remaining = (totalMs - elapsed).coerceAtLeast(0L)
-                    _recorder.update {
-                        it.copy(countIn = remaining > 0, countInRemainingMs = remaining)
-                    }
-                    if (remaining <= 0L) break
-                    delay(50)
-                }
-                _recorder.update { it.copy(countIn = false, countInRemainingMs = 0L) }
-                startRecordingNow()
-            }
-            return
-        }
-        startRecordingNow()
-    }
+    fun startRecording() = recorderController.startRecording()
 
-    private fun startRecordingNow() {
-        val current = _recorder.value
-        if (current.active) return
-
-        val audioWanted = current.audioEnabled
-        val midiWanted = current.midiEnabled
-        val engineReady = _engineStatus.value.running && engine.available
-        val baseName = recordingStore.newBaseName()
-        pendingBaseName = baseName
-        pendingAudioTemp = null
-        pendingAudioExtension = "wav"
-        pendingMidiTemp = null
-        var audioStarted = false
-        var midiStarted = false
-        var audioPath: String? = null
-        var midiPath: String? = null
-
-        if (audioWanted) {
-            if (!engineReady) {
-                messageChannel.trySend(context.getString(R.string.recorder_audio_unavailable))
-            } else {
-                val format = com.astrako.sfzplayer.recording.AudioRecordingFormat.fromIndex(
-                    settings.value.recordingFormat
-                )
-                pendingAudioExtension = format.extension
-                val temp = recordingStore.newTempFile(format.extension)
-                engine.setRecordMetronome(settings.value.recordMetronome)
-                val result = engine.startRecording(temp.absolutePath, format.index)
-                if (result.ok) {
-                    audioStarted = true
-                    pendingAudioTemp = temp
-                    audioPath = "$baseName.${format.extension}"
-                } else {
-                    temp.delete()
-                    messageChannel.trySend(
-                        context.getString(
-                            R.string.recorder_audio_failed,
-                            result.error ?: context.getString(R.string.error_generic)
-                        )
-                    )
-                }
-            }
-        }
-
-        if (midiWanted) {
-            val temp = recordingStore.newTempFile("mid")
-            midiRecorder.start(metronomeController.state.value.bpm)
-            midiStarted = true
-            pendingMidiTemp = temp
-            midiPath = "$baseName.mid"
-        }
-
-        if (!audioStarted && !midiStarted) {
-            pendingAudioTemp?.delete()
-            pendingMidiTemp?.delete()
-            pendingAudioTemp = null
-            pendingMidiTemp = null
-            pendingBaseName = ""
-            stopCountInMetronomeIfNeeded()
-            return
-        }
-
-        val startedAt = SystemClock.elapsedRealtime()
-        _recorder.value = current.copy(
-            active = true,
-            audioRecording = audioStarted,
-            midiRecording = midiStarted,
-            startedAtMs = startedAt,
-            elapsedMs = 0L,
-            audioFile = audioPath,
-            midiFile = midiPath
-        )
-        recorderTimerJob?.cancel()
-        recorderTimerJob = viewModelScope.launch {
-            while (isActive) {
-                delay(100)
-                if (!_recorder.value.active) break
-                val elapsed = SystemClock.elapsedRealtime() - startedAt
-                _recorder.update { it.copy(elapsedMs = elapsed) }
-                val maxMinutes = settings.value.recordMaxMinutes
-                if (maxMinutes > 0 && elapsed >= maxMinutes * 60_000L) {
-                    stopRecording()
-                    break
-                }
-            }
-        }
-        messageChannel.trySend(context.getString(R.string.recorder_started))
-    }
-
-    private fun stopCountInMetronomeIfNeeded() {
-        if (!countInMetronomeGuard.takeStopRequest()) return
-        setMetronomeEnabled(false)
-    }
-
-    fun stopRecording() {
-        val current = _recorder.value
-        if (current.countIn) {
-            countInJob?.cancel()
-            countInJob = null
-            _recorder.update { it.copy(countIn = false, countInRemainingMs = 0L) }
-            stopCountInMetronomeIfNeeded()
-            return
-        }
-        if (!current.active) return
-        stopCountInMetronomeIfNeeded()
-        countInJob?.cancel()
-        countInJob = null
-        recorderTimerJob?.cancel()
-        recorderTimerJob = null
-        val elapsedMs = SystemClock.elapsedRealtime() - current.startedAtMs
-        var seconds = elapsedMs / 1000.0
-        var audioItem: RecordingFile? = null
-        var midiItem: RecordingFile? = null
-
-        if (current.audioRecording) {
-            val result = engine.stopRecording()
-            if (result.ok) {
-                seconds = result.seconds
-                val temp = pendingAudioTemp
-                if (temp != null) {
-                    val tree = settings.value.recordingTreeUri
-                        ?.let { runCatching { Uri.parse(it) }.getOrNull() }
-                    audioItem = recordingStore.saveFromTemp(
-                        temp,
-                        pendingBaseName,
-                        pendingAudioExtension,
-                        tree
-                    )
-                }
-            }
-        }
-        if (current.midiRecording) {
-            val temp = pendingMidiTemp
-            if (temp != null && midiRecorder.stop(temp, MidiRecorder.readableName("$pendingBaseName.mid"))) {
-                val tree = settings.value.recordingTreeUri
-                    ?.let { runCatching { Uri.parse(it) }.getOrNull() }
-                midiItem = recordingStore.saveFromTemp(
-                    temp,
-                    pendingBaseName,
-                    "mid",
-                    tree
-                )
-            }
-        }
-        pendingAudioTemp?.delete()
-        pendingMidiTemp?.delete()
-        pendingAudioTemp = null
-        pendingAudioExtension = "wav"
-        pendingMidiTemp = null
-        pendingBaseName = ""
-
-        val audioSaved = audioItem != null
-        val midiSaved = midiItem != null
-        _recorder.update {
-            it.copy(
-                active = false,
-                audioRecording = false,
-                midiRecording = false,
-                elapsedMs = elapsedMs,
-                audioFile = audioItem?.name ?: it.audioFile,
-                midiFile = midiItem?.name ?: it.midiFile
-            )
-        }
-        refreshRecordings()
-        val message = when {
-            audioSaved || midiSaved -> context.getString(R.string.recorder_saved, seconds)
-            current.audioRecording || current.midiRecording -> context.getString(R.string.recorder_save_failed)
-            else -> context.getString(R.string.recorder_save_failed)
-        }
-        messageChannel.trySend(message)
-    }
+    fun stopRecording() = recorderController.stopRecording()
 
     // ------------------------------------------------------ playback
 
@@ -1431,7 +1205,7 @@ class PlayerViewModel(application: Application) :
             val channel = key / 128
             val note = key % 128
             engine.noteOff(note, channel)
-            _midiActiveNotes.update { it - note }
+            setMidiActiveNote(note, false)
         }
         playbackNotes.clear()
         for (channel in playbackSustainChannels) {
@@ -1567,104 +1341,27 @@ class PlayerViewModel(application: Application) :
 
     // ---------------------------------------------------------------- MIDI
 
-    fun refreshMidi() {
-        _midiSupported.value = midi.isAvailable
-        _needsBluetoothPermission.value = checkBluetoothPermission()
-        midi.refresh()
-        ensureLastMidiConnected()
-    }
+    fun refreshMidi() = midiInput.refresh()
 
-    fun onBluetoothPermissionResult() {
-        _needsBluetoothPermission.value = checkBluetoothPermission()
-        midi.refresh()
-        ensureLastMidiConnected()
-    }
+    fun onBluetoothPermissionResult() = midiInput.onBluetoothPermissionResult()
 
-    fun connectMidi(descriptor: MidiDeviceDescriptor) {
-        container.settings.setLastMidiDevice(descriptor.id, descriptor.name)
-        midi.connect(descriptor)
-    }
+    fun connectMidi(descriptor: MidiDeviceDescriptor) = midiInput.connect(descriptor)
 
-    fun disconnectMidi(descriptor: MidiDeviceDescriptor) {
-        midi.disconnect(descriptor.id)
-        if (settings.value.lastMidiDeviceId == descriptor.id ||
-            settings.value.lastMidiDeviceName == descriptor.name
-        ) {
-            val remaining = midi.connected.value - descriptor.id
-            val nextId = remaining.firstOrNull()
-            val nextName = nextId?.let { id -> midi.devices.value.firstOrNull { it.id == id }?.name }
-            container.settings.setLastMidiDevice(nextId, nextName)
-        }
-        _midiActiveNotes.value = emptySet()
-        clearChordNotes()
-    }
+    fun disconnectMidi(descriptor: MidiDeviceDescriptor) = midiInput.disconnect(descriptor)
 
-    /**
-     * Reconnects the last selected device after launch, a device callback or
-     * an app resume. The ID is preferred, but a device whose Android ID changed
-     * is matched by its stable display name.
-     */
-    fun ensureLastMidiConnected() {
-        val current = settings.value
-        val lastId = current.lastMidiDeviceId
-        val lastName = current.lastMidiDeviceName
-        if (lastId == null && lastName == null) return
-        if (lastId != null && (lastId in midi.connected.value || lastId in midi.connecting.value)) {
-            return
-        }
-        val device = midi.devices.value.firstOrNull { lastId != null && it.id == lastId }
-            ?: midi.devices.value.firstOrNull {
-                lastName != null && it.name.equals(lastName, ignoreCase = true)
-            }
-            ?: return
-        if (device.id in midi.connected.value || device.id in midi.connecting.value) return
-        if (device.transport == MidiTransport.Bluetooth && !checkBluetoothPermission()) return
-        container.settings.setLastMidiDevice(device.id, device.name)
-        midi.connect(device)
-    }
+    fun ensureLastMidiConnected() = midiInput.ensureLastMidiConnected()
 
-    fun setMidiChannel(channel: Int) {
-        container.settings.update { it.copy(midiChannel = channel.coerceIn(0, 16)) }
-    }
+    fun setMidiChannel(channel: Int) = midiInput.setMidiChannel(channel)
 
-    fun setPitchBendRange(semitones: Int) {
-        val value = semitones.coerceIn(1, 24)
-        container.settings.update { it.copy(pitchBendRange = value) }
-        engine.setPitchBendRange(value.toFloat())
-        applyMpePitchBendRanges()
-    }
+    fun setPitchBendRange(semitones: Int) = midiInput.setPitchBendRange(semitones)
 
-    fun setMpeEnabled(enabled: Boolean) {
-        container.settings.update { it.copy(mpeEnabled = enabled) }
-        applyMpePitchBendRanges()
-    }
+    fun setMpeEnabled(enabled: Boolean) = midiInput.setMpeEnabled(enabled)
 
-    fun setMpePitchBendRange(semitones: Int) {
-        val value = semitones.coerceIn(1, 96)
-        container.settings.update { it.copy(mpePitchBendRange = value) }
-        applyMpePitchBendRanges()
-    }
+    fun setMpePitchBendRange(semitones: Int) = midiInput.setMpePitchBendRange(semitones)
 
-    fun setMidiClockSync(enabled: Boolean) {
-        container.settings.update { it.copy(midiClockSync = enabled) }
-        if (!enabled) {
-            midiClockTracker.reset()
-            midiClockPulseCount = 0
-            _midiClockBpm.value = 0f
-        }
-    }
+    fun setMidiClockSync(enabled: Boolean) = midiInput.setMidiClockSync(enabled)
 
-    private fun applyMpePitchBendRanges() {
-        val current = settings.value
-        for (channel in 0 until 16) {
-            val semitones = if (current.mpeEnabled && channel != 0) {
-                current.mpePitchBendRange
-            } else {
-                current.pitchBendRange
-            }
-            engine.setChannelPitchBendRange(channel, semitones.toFloat())
-        }
-    }
+    private fun applyMpePitchBendRanges() = midiInput.applyMpePitchBendRanges()
 
     fun setVelocityCurve(curve: com.astrako.sfzplayer.settings.VelocityCurve) {
         container.settings.update { it.copy(velocityCurve = curve) }
@@ -1676,261 +1373,18 @@ class PlayerViewModel(application: Application) :
         scheduleProfileSave()
     }
 
-    override fun onMidiRealtime(message: Int) {
-        if (!settings.value.midiClockSync) return
-        when (message) {
-            0xF8 -> {
-                midiClockPulseCount++
-                val bpm = midiClockTracker.pulse(System.nanoTime()) ?: return
-                if (midiClockPulseCount % 6 == 0) {
-                    _midiClockBpm.value = bpm.toFloat()
-                }
-                if (midiClockPulseCount % 24 == 0) {
-                    setMetronomeBpm(bpm.roundToInt())
-                }
-            }
-            0xFA, 0xFB -> {
-                midiClockTracker.reset()
-                midiClockPulseCount = 0
-            }
-            0xFC -> {
-                midiClockTracker.reset()
-                midiClockPulseCount = 0
-                _midiClockBpm.value = 0f
-            }
-        }
-    }
+    fun clearMidiMonitor() = midiInput.clearMidiMonitor()
 
-    override fun onMidiEvent(event: MidiEvent) {
-        if (!channelAllowed(event.channel)) return
-        logMidiEvent(event)
-        when (event) {
-            is MidiEvent.NoteOn -> {
-                val velocity = settings.value.velocityCurve.apply(event.velocity)
-                addChordNote(event.note)
-                if (settings.value.arpEnabled) {
-                    arpNoteOn(event.note, velocity, event.channel)
-                } else {
-                    engine.noteOn(event.note, velocity, event.channel)
-                    if (event.velocity <= 0) {
-                        midiRecorder.noteOff(event.note, event.channel)
-                    } else {
-                        midiRecorder.noteOn(event.note, event.velocity, event.channel)
-                    }
-                }
-                ensureMidiNoteVisible(event.note)
-                setMidiActiveNote(event.note, true)
-                _lastMidi.value = context.getString(
-                    R.string.midi_note_on,
-                    noteName(event.note),
-                    velocity
-                )
-            }
-            is MidiEvent.NoteOff -> {
-                removeChordNote(event.note)
-                if (settings.value.arpEnabled) {
-                    arpNoteOff(event.note)
-                } else {
-                    engine.noteOff(event.note, event.channel)
-                    midiRecorder.noteOff(event.note, event.channel)
-                }
-                setMidiActiveNote(event.note, false)
-                _lastMidi.value = context.getString(R.string.midi_note_off, noteName(event.note))
-            }
-            is MidiEvent.ControlChange -> {
-                engine.controlChange(event.channel, event.controller, event.value)
-                midiRecorder.controlChange(event.controller, event.value, event.channel)
-                updateMidiControls(event.controller, event.value)
-                handleMidiLearn(event.controller, event.value)
-                applyMidiMappings(event.controller, event.value)
-                if (event.controller == 120 || event.controller == 123) {
-                    clearMidiActiveNotes()
-                }
-                if (event.controller == 64) {
-                    _sustain.value = event.value >= 64
-                    _lastMidi.value = context.getString(
-                        if (event.value >= 64) R.string.midi_sustain_on else R.string.midi_sustain_off
-                    )
-                } else {
-                    _lastMidi.value = context.getString(
-                        R.string.midi_cc,
-                        event.controller,
-                        event.value
-                    )
-                }
-            }
-            is MidiEvent.ProgramChange -> {
-                _lastMidi.value = context.getString(R.string.midi_program_change, event.program + 1)
-                loadSetlistProgram(event.program)
-            }
-            is MidiEvent.ChannelPressure -> {
-                engine.controlChange(event.channel, 1, event.pressure)
-                engine.channelPressure(event.channel, event.pressure)
-                updateMidiControls(1, event.pressure)
-                _lastMidi.value = context.getString(R.string.midi_aftertouch, event.pressure)
-            }
-            is MidiEvent.PolyPressure -> {
-                engine.controlChange(event.channel, 1, event.pressure)
-                engine.polyPressure(event.note, event.pressure, event.channel)
-                updateMidiControls(1, event.pressure)
-                _lastMidi.value = context.getString(
-                    R.string.midi_poly_aftertouch,
-                    noteName(event.note),
-                    event.pressure
-                )
-            }
-            is MidiEvent.PitchBend -> {
-                engine.pitchBend(event.channel, event.value)
-                midiRecorder.pitchBend(event.value, event.channel)
-                _lastMidi.value = context.getString(R.string.midi_pitch_bend, event.value - 8192)
-            }
-        }
-    }
+    fun startMidiLearn(target: MidiTarget) = midiInput.startMidiLearn(target)
 
-    private fun logMidiEvent(event: MidiEvent) {
-        val channel = event.channel + 1
-        val line = when (event) {
-            is MidiEvent.NoteOn -> "Note On  ${noteName(event.note)}  v${event.velocity}  ch$channel"
-            is MidiEvent.NoteOff -> "Note Off ${noteName(event.note)}  ch$channel"
-            is MidiEvent.ControlChange ->
-                "CC${event.controller} = ${event.value}  ch$channel"
-            is MidiEvent.ProgramChange -> "Program ${event.program + 1}  ch$channel"
-            is MidiEvent.ChannelPressure -> "Channel pressure ${event.pressure}  ch$channel"
-            is MidiEvent.PolyPressure ->
-                "Poly pressure ${noteName(event.note)} = ${event.pressure}  ch$channel"
-            is MidiEvent.PitchBend -> "Pitch bend ${event.value - 8192}  ch$channel"
-        }
-        _midiMonitor.update { (it + line).takeLast(40) }
-    }
+    fun cancelMidiLearn() = midiInput.cancelMidiLearn()
 
-    fun clearMidiMonitor() {
-        _midiMonitor.value = emptyList()
-    }
+    fun deleteMidiMapping(controller: Int) = midiInput.deleteMidiMapping(controller)
 
-    override fun onMidiError(message: String) {
-        clearMidiActiveNotes()
-        clearChordNotes()
-        messageChannel.trySend(message)
-    }
+    private fun setMidiActiveNote(note: Int, active: Boolean) =
+        midiInput.setMidiActiveNote(note, active)
 
-    private fun setMidiActiveNote(note: Int, active: Boolean) {
-        if (note !in 0..127) return
-        val index = note / 64
-        val bit = 1L shl (note % 64)
-        while (true) {
-            val current = midiActiveMask.get(index)
-            val updated = if (active) current or bit else current and bit.inv()
-            if (midiActiveMask.compareAndSet(index, current, updated)) return
-        }
-    }
-
-    private fun clearMidiActiveNotes() {
-        midiActiveMask.set(0, 0L)
-        midiActiveMask.set(1, 0L)
-    }
-
-    private fun publishMidiActiveNotes() {
-        val mask0 = midiActiveMask.get(0)
-        val mask1 = midiActiveMask.get(1)
-        if (mask0 == lastMidiMask0 && mask1 == lastMidiMask1) return
-        lastMidiMask0 = mask0
-        lastMidiMask1 = mask1
-        val notes = HashSet<Int>()
-        var bits = mask0
-        while (bits != 0L) {
-            val bit = java.lang.Long.numberOfTrailingZeros(bits)
-            notes.add(bit)
-            bits = bits and (bits - 1)
-        }
-        bits = mask1
-        while (bits != 0L) {
-            val bit = java.lang.Long.numberOfTrailingZeros(bits)
-            notes.add(64 + bit)
-            bits = bits and (bits - 1)
-        }
-        _midiActiveNotes.value = notes
-    }
-
-    private fun updateMidiControls(controller: Int, value: Int) {
-        _midiControls.update { current ->
-            when (controller) {
-                1 -> current.copy(modulation = value)
-                7 -> current.copy(volume = value)
-                10 -> current.copy(pan = value)
-                11 -> current.copy(expression = value)
-                67 -> current.copy(softPedal = value >= 64)
-                71 -> current.copy(resonance = value)
-                74 -> current.copy(brightness = value)
-                121 -> MidiControlState()
-                else -> current
-            }
-        }
-    }
-
-    fun startMidiLearn(target: MidiTarget) {
-        _midiLearnTarget.value = target.key
-        messageChannel.trySend(context.getString(R.string.midi_learn_waiting))
-    }
-
-    fun cancelMidiLearn() {
-        _midiLearnTarget.value = null
-    }
-
-    fun deleteMidiMapping(controller: Int) {
-        val updated = settings.value.midiMappings.filterNot { it.controller == controller }
-        container.settings.update { it.copy(midiMappings = updated) }
-        _midiMappings.value = updated
-    }
-
-    private fun handleMidiLearn(controller: Int, value: Int) {
-        val target = _midiLearnTarget.value ?: return
-        if (controller < 0 || controller > 127) return
-        // Ignore the sustain/all-notes controllers so a learn action does not
-        // accidentally steal a performance pedal.
-        if (controller == 64 || controller == 120 || controller == 121 || controller == 123) return
-        val updated = settings.value.midiMappings
-            .filterNot { it.controller == controller } + MidiMapping(controller, target)
-        container.settings.update { it.copy(midiMappings = updated) }
-        _midiMappings.value = updated
-        _midiLearnTarget.value = null
-        messageChannel.trySend(context.getString(R.string.midi_learn_done, controller))
-        applyMidiMappings(controller, value)
-    }
-
-    private fun applyMidiMappings(controller: Int, value: Int) {
-        val mappings = settings.value.midiMappings
-        if (mappings.isEmpty()) return
-        val normalized = value.coerceIn(0, 127) / 127f
-        for (mapping in mappings) {
-            if (mapping.controller != controller) continue
-            val target = MidiTarget.fromKey(mapping.target) ?: continue
-            val targetValue = when (target) {
-                MidiTarget.FilterCutoff -> 20f * (18000f / 20f).pow(normalized)
-                MidiTarget.FilterResonance,
-                MidiTarget.FilterMix,
-                MidiTarget.ReverbMix,
-                MidiTarget.DelayMix,
-                MidiTarget.DriveAmount,
-                MidiTarget.ChorusMix,
-                MidiTarget.PhaserMix,
-                MidiTarget.TremoloDepth -> normalized
-                MidiTarget.MasterGain -> -24f + normalized * 36f
-                MidiTarget.CompressorThreshold -> -60f + normalized * 60f
-                MidiTarget.CompressorMakeup -> normalized * 24f
-                MidiTarget.LimiterCeiling -> -12f + normalized * 12f
-                MidiTarget.EqLow,
-                MidiTarget.EqMid,
-                MidiTarget.EqHigh -> -12f + normalized * 24f
-                MidiTarget.FilterEnabled,
-                MidiTarget.ReverbEnabled,
-                MidiTarget.DelayEnabled,
-                MidiTarget.DriveEnabled,
-                MidiTarget.CompressorEnabled,
-                MidiTarget.LimiterEnabled -> if (value >= 64) 1f else 0f
-            }
-            setEffectParam(target.key, targetValue)
-        }
-    }
+    private fun clearMidiActiveNotes() = midiInput.clearMidiActiveNotes()
 
     private fun loadSetlistProgram(program: Int) {
         val ids = settings.value.setlistIds
@@ -1949,12 +1403,6 @@ class PlayerViewModel(application: Application) :
         val entry = container.instruments.find(ids[next]) ?: return
         loadInstrument(entry, slot = 0)
         messageChannel.trySend(context.getString(R.string.midi_program_loaded, entry.displayName))
-    }
-
-    private fun channelAllowed(channel: Int): Boolean {
-        if (settings.value.mpeEnabled) return true
-        val selected = settings.value.midiChannel
-        return selected == 0 || channel == selected - 1
     }
 
     // ------------------------------------------------------------- keyboard
@@ -2097,10 +1545,9 @@ class PlayerViewModel(application: Application) :
         }
         engine.allSoundOff()
         _sustain.value = false
-        _lastMidi.value = null
+        midiInput.clearLastMidi()
         clearMidiActiveNotes()
-        _midiActiveNotes.value = emptySet()
-        _midiControls.value = MidiControlState()
+        midiInput.resetControls()
     }
 
     fun setKeyboardVisible(visible: Boolean) {
@@ -2194,23 +1641,23 @@ class PlayerViewModel(application: Application) :
     }
 
     fun setRecordingFormat(format: Int) {
-        if (_recorder.value.active) return
+        if (recorder.value.active) return
         container.settings.update { it.copy(recordingFormat = format.coerceIn(0, 4)) }
     }
 
     fun setRecordMetronome(enabled: Boolean) {
-        if (_recorder.value.active) return
+        if (recorder.value.active) return
         container.settings.update { it.copy(recordMetronome = enabled) }
         engine.setRecordMetronome(enabled)
     }
 
     fun setRecordCountInBars(bars: Int) {
-        if (_recorder.value.active) return
+        if (recorder.value.active) return
         container.settings.update { it.copy(recordCountInBars = bars.coerceIn(0, 4)) }
     }
 
     fun setRecordMaxMinutes(minutes: Int) {
-        if (_recorder.value.active) return
+        if (recorder.value.active) return
         container.settings.update { it.copy(recordMaxMinutes = minutes.coerceIn(0, 240)) }
     }
 
@@ -2480,16 +1927,8 @@ class PlayerViewModel(application: Application) :
         if (currentId != null) container.settings.setLastInstrument(currentId)
         val defaults = container.settings.settings.value
         metronomeController.reset(defaults)
-        _recorder.update {
-            it.copy(
-                audioEnabled = defaults.recordAudio,
-                midiEnabled = defaults.recordMidi,
-                countIn = false,
-                countInRemainingMs = 0L
-            )
-        }
-        _midiMappings.value = emptyList()
-        _midiLearnTarget.value = null
+        recorderController.reset(defaults)
+        midiInput.resetMappings()
         clearMidiActiveNotes()
         _secondaryEntry.value = null
         _secondaryInstrument.value = null
@@ -2513,10 +1952,7 @@ class PlayerViewModel(application: Application) :
         engine.controlChange(0, 64, 0)
         clearMidiActiveNotes()
         clearChordNotes()
-        countInJob?.cancel()
-        countInJob = null
-        if (!_recorder.value.active) stopCountInMetronomeIfNeeded()
-        _recorder.update { it.copy(countIn = false, countInRemainingMs = 0L) }
+        recorderController.onAppPaused()
     }
 
     fun checkBluetoothPermission(): Boolean {
@@ -2534,14 +1970,11 @@ class PlayerViewModel(application: Application) :
         stopArp()
         clearChordNotes()
         stopMidiPlayback()
-        if (_recorder.value.active) stopRecording()
-        countInJob?.cancel()
-        stopCountInMetronomeIfNeeded()
-        recorderTimerJob?.cancel()
+        recorderController.release()
         loadJob?.cancel()
         secondaryLoadJob?.cancel()
         importJob?.cancel()
-        midi.close()
+        midiInput.close()
         audioRoutes.close()
         audioFocus.abandon()
         AudioKeepAliveService.stop(context)

@@ -4,13 +4,13 @@ Android sampler for **SFZ** and **SoundFont2 (SF2)** instruments, built with a n
 
 ## Deliverable
 
-- Signed release APK: [`dist/sfz-player-1.9.1.apk`](dist/sfz-player-1.9.1.apk)
-- SHA-256: [`dist/sfz-player-1.9.1.apk.sha256`](dist/sfz-player-1.9.1.apk.sha256)
+- Signed release APK: [`dist/sfz-player-1.9.2.apk`](dist/sfz-player-1.9.2.apk)
+- SHA-256: [`dist/sfz-player-1.9.2.apk.sha256`](dist/sfz-player-1.9.2.apk.sha256)
 - Signature report: [`dist/APK-SIGNATURE.txt`](dist/APK-SIGNATURE.txt)
 - APK metadata: [`dist/APK-INFO.txt`](dist/APK-INFO.txt)
 - Full documentation: [`dist/README.md`](dist/README.md)
 
-Package: `com.astrako.sfzplayer` · version 1.9.1 · minSdk 26 · targetSdk 35.
+Package: `com.astrako.sfzplayer` · version 1.9.2 · minSdk 26 · targetSdk 35.
 
 ## Highlights
 
@@ -30,7 +30,11 @@ Package: `com.astrako.sfzplayer` · version 1.9.1 · minSdk 26 · targetSdk 35.
 - Preset import/export, undo for effect changes, quick effect toggles for dynamics and Lo-Fi, and MIDI Learn targets for compressor and limiter.
 - Arpeggiator with rate, pattern, gate and latch; setlist previous/next; live MIDI monitor; full local backup/restore of settings, effects, presets, themes and profiles.
 - **Chord recognition** above the piano with English note names, common triads/sevenths and slash-chord inversions.
-- Dynamic SF2 modulation from live CC/pitch-wheel changes, not only note-on; cached 88-key geometry and a Lo-Fi bit-depth/sample-rate effect.
+- Dynamic SF2 modulation from live CC/pitch-wheel changes, revision-gated so unchanged voices skip the modulator pass; cached 88-key geometry and a Lo-Fi bit-depth/sample-rate effect.
+- Perfetto/ATrace sections around the native audio callback stages plus a host DSP benchmark that runs in CI.
+- Sample streaming: a per-slot low-priority thread follows active voice positions and prefetches the next two seconds, with bounded idle warming.
+- Keyboard rendering split into a cached static key layer and a lightweight active-note overlay.
+- Instrumented Compose tests for the chord bar and keyboard touch path; recording and MIDI input extracted into `RecorderController` and `MidiInputController`.
 - Configurable metronome with seven sounds (including a mechanical tick-tock), tap tempo, beats per bar, subdivisions and accent; the metronome auto-enabled by recording count-in stops again when the recording ends.
 - Optional maximum recording duration, accessible knobs/faders with TalkBack actions and haptic feedback.
 - Optional WAV + MIDI recorder with storage-location picker (app storage or any SAF folder), recording browser, sharing and deletion.

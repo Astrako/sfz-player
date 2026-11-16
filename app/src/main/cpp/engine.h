@@ -151,7 +151,8 @@ private:
                                        const std::string& searchRoot, int slot);
     void prewarmSamples(const Instrument& instrument);
     void startBackgroundPrefetch(std::shared_ptr<Instrument> instrument);
-    void stopBackgroundPrefetch();
+    // Stops the streamer for one slot, or both when slot < 0.
+    void stopBackgroundPrefetch(int slot = -1);
 
     enum class EventType : uint8_t {
         NoteOn,
@@ -214,6 +215,9 @@ private:
         int rpnLsb = 127;
         int dataMsb = 0;
         int dataLsb = 0;
+        // Incremented for every controller/pressure/pitch-bend change so SF2
+        // voices only re-evaluate their modulators when the state changed.
+        uint64_t revision = 0;
     };
 
     void clearVoices();
@@ -304,8 +308,11 @@ private:
     std::vector<RetiredPerformance> retiredPerformances_;
     std::mutex loadMutex_;
     std::mutex prefetchMutex_;
-    std::thread prefetchThread_;
-    std::shared_ptr<std::atomic<bool>> prefetchCancel_;
+    struct PrefetchJob {
+        std::thread thread;
+        std::shared_ptr<std::atomic<bool>> cancel;
+    };
+    std::array<PrefetchJob, 2> prefetchJobs_{};
     std::thread statusMonitorThread_;
     std::atomic<bool> statusMonitorStop_{false};
     std::atomic<pid_t> audioThreadId_{0};

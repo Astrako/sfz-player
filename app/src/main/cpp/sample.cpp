@@ -124,7 +124,7 @@ void unmapScratchBuffer(uint8_t* data, size_t bytes) {
     if (data != nullptr && bytes > 0) ::munmap(data, bytes);
 }
 
-volatile uint8_t g_prefetchSink = 0;
+thread_local volatile uint8_t g_prefetchSink = 0;
 
 void prefetchMappedRange(const void* address, size_t bytes) {
     if (address == nullptr || bytes == 0) return;

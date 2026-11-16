@@ -3,6 +3,7 @@
 #include "audio_config.h"
 #include "path_utils.h"
 #include "sf2.h"
+#include "trace.h"
 
 #include <android/log.h>
 
@@ -499,7 +500,7 @@ std::string AudioEngine::listSf2PresetsJson(const std::string& path) const {
 std::string AudioEngine::loadInstrumentInternal(const std::string& path, int presetIndex,
                                                  const std::string& searchRoot, int slot) {
     std::lock_guard<std::mutex> loadLock(loadMutex_);
-    stopBackgroundPrefetch();
+    stopBackgroundPrefetch(slot);
     loadProgress_.store(0.0f);
     auto publishReport = [&](const std::string& report) {
         {
@@ -782,52 +783,125 @@ void AudioEngine::prewarmSamples(const Instrument& instrument) {
 
 void AudioEngine::startBackgroundPrefetch(std::shared_ptr<Instrument> instrument) {
     if (!instrument) return;
+    const int slot = instrument->slot & 1;
     std::lock_guard<std::mutex> lock(prefetchMutex_);
-    if (prefetchCancel_) prefetchCancel_->store(true, std::memory_order_relaxed);
-    if (prefetchThread_.joinable()) prefetchThread_.join();
+    auto& job = prefetchJobs_[static_cast<size_t>(slot)];
+    if (job.cancel) job.cancel->store(true, std::memory_order_relaxed);
+    if (job.thread.joinable()) job.thread.join();
     auto cancel = std::make_shared<std::atomic<bool>>(false);
-    prefetchCancel_ = cancel;
-    prefetchThread_ =
+    job.cancel = cancel;
+    job.thread =
         std::thread([this, instrument = std::move(instrument), cancel] {
             // Keep this below the audio thread and any UI work. Page faults
             // are far cheaper here than inside onAudioReady().
             setpriority(PRIO_PROCESS, 0, 10);
-            constexpr size_t kBackgroundPrefetchBudget = 1024ull * 1024ull * 1024ull;
-            size_t warmedBytes = 0;
+            const Instrument* target = instrument.get();
+            std::vector<const Sample*> samples;
             std::unordered_set<const Sample*> seen;
             for (const auto& region : instrument->regions) {
-                if (cancel->load(std::memory_order_relaxed)) return;
                 const Sample* sample = region.sample.get();
-                if (sample == nullptr || sample->mappedBytes() == 0 ||
-                    !seen.insert(sample).second) {
-                    continue;
+                if (sample != nullptr && sample->mappedBytes() > 0 &&
+                    seen.insert(sample).second) {
+                    samples.push_back(sample);
                 }
-                const int64_t frames = sample->frames();
-                const int sampleRate = std::max(1, sample->sampleRate());
-                const int64_t chunkFrames = std::max<int64_t>(1, sampleRate);
-                const size_t frameBytes = sample->frameBytes();
-                for (int64_t start = 0; start < frames; start += chunkFrames) {
-                    if (cancel->load(std::memory_order_relaxed)) return;
-                    const int64_t end = std::min(frames, start + chunkFrames);
-                    const size_t chunkBytes =
-                        static_cast<size_t>(end - start) * frameBytes;
-                    if (warmedBytes + chunkBytes > kBackgroundPrefetchBudget) return;
-                    sample->prefetch(start, end);
-                    warmedBytes += chunkBytes;
-                    const bool busy =
-                        activeVoices_.load(std::memory_order_relaxed) > 0;
-                    std::this_thread::sleep_for(
-                        std::chrono::milliseconds(busy ? 50 : 2));
+            }
+            std::vector<int64_t> cursors(samples.size(), 0);
+            size_t cursorIndex = 0;
+            // Bounded sequential warming for material that has not been
+            // requested yet. The voice-following path below keeps streaming
+            // the windows that are actually being played.
+            constexpr size_t kIdleStreamBudget = 512ull * 1024ull * 1024ull;
+            size_t idleBytes = 0;
+            size_t voiceCursor = 0;
+            while (!cancel->load(std::memory_order_relaxed)) {
+                bool followed = false;
+                int followedVoices = 0;
+                size_t checked = 0;
+                while (checked < voices_.size() && followedVoices < 16) {
+                    auto& voice = voices_[voiceCursor++ % voices_.size()];
+                    ++checked;
+                    if (voice.streamInstrument() != target) continue;
+                    const Sample* sample = voice.streamSample();
+                    if (sample == nullptr || sample->mappedBytes() == 0) continue;
+                    const int64_t frames = sample->frames();
+                    const int64_t position = voice.streamPosition();
+                    if (frames <= 0 || position < 0 || position >= frames) {
+                        ++followedVoices;
+                        continue;
+                    }
+                    const int64_t rate = std::max<int64_t>(1, sample->sampleRate());
+                    const int64_t window = rate * 2;
+                    const int64_t topUp = rate / 2;
+                    const int64_t warmedStart = voice.streamPrefetchStart();
+                    const int64_t warmedEnd = voice.streamPrefetchEnd();
+                    const bool wrapped = position < warmedStart;
+                    if (warmedEnd >= frames && !wrapped) {
+                        ++followedVoices;
+                        continue;
+                    }
+                    const bool contiguous =
+                        !wrapped && position + topUp < warmedEnd && warmedEnd > 0;
+                    if (contiguous) {
+                        ++followedVoices;
+                        continue;
+                    }
+                    const int64_t start = wrapped
+                                              ? position
+                                              : (warmedEnd > position ? warmedEnd : position);
+                    const int64_t end = std::min(frames, start + window);
+                    if (end > start) {
+                        sample->prefetch(start, end);
+                        voice.storeStreamPrefetchRange(start, end);
+                        followed = true;
+                    }
+                    ++followedVoices;
                 }
+
+                if (!followed && idleBytes < kIdleStreamBudget && !samples.empty()) {
+                    for (size_t attempt = 0; attempt < samples.size(); ++attempt) {
+                        const size_t index = cursorIndex++ % samples.size();
+                        const Sample* sample = samples[index];
+                        if (sample == nullptr || sample->mappedBytes() == 0) continue;
+                        const int64_t frames = sample->frames();
+                        int64_t& cursor = cursors[index];
+                        if (cursor >= frames) continue;
+                        const int64_t chunkFrames =
+                            std::max<int64_t>(1, sample->sampleRate());
+                        const int64_t end = std::min(frames, cursor + chunkFrames);
+                        const size_t bytes =
+                            static_cast<size_t>(end - cursor) * sample->frameBytes();
+                        if (idleBytes + bytes > kIdleStreamBudget) {
+                            idleBytes = kIdleStreamBudget;
+                            break;
+                        }
+                        sample->prefetch(cursor, end);
+                        cursor = end;
+                        idleBytes += bytes;
+                        followed = true;
+                        break;
+                    }
+                }
+
+                const bool busy = activeVoices_.load(std::memory_order_relaxed) > 0;
+                std::this_thread::sleep_for(std::chrono::milliseconds(
+                    followed ? 40 : (busy ? 80 : 8)));
             }
         });
 }
 
-void AudioEngine::stopBackgroundPrefetch() {
+void AudioEngine::stopBackgroundPrefetch(int slot) {
     std::lock_guard<std::mutex> lock(prefetchMutex_);
-    if (prefetchCancel_) prefetchCancel_->store(true, std::memory_order_relaxed);
-    if (prefetchThread_.joinable()) prefetchThread_.join();
-    prefetchCancel_.reset();
+    auto stopJob = [](PrefetchJob& job) {
+        if (job.cancel) job.cancel->store(true, std::memory_order_relaxed);
+        if (job.thread.joinable()) job.thread.join();
+        job.cancel.reset();
+    };
+    if (slot < 0 || slot > 1) {
+        stopJob(prefetchJobs_[0]);
+        stopJob(prefetchJobs_[1]);
+    } else {
+        stopJob(prefetchJobs_[static_cast<size_t>(slot)]);
+    }
 }
 
 void AudioEngine::resetAudioStats() {
@@ -986,7 +1060,7 @@ void AudioEngine::collectRetiredPerformances() {
 }
 
 void AudioEngine::unloadInstrument(int slot) {
-    stopBackgroundPrefetch();
+    stopBackgroundPrefetch(slot);
     if (slot < 0 || slot > 1) {
         installInstrument(0, nullptr);
         installInstrument(1, nullptr);
@@ -1096,6 +1170,8 @@ oboe::DataCallbackResult AudioEngine::onAudioReady(oboe::AudioStream* audioStrea
                                                    int32_t numFrames) {
     auto* output = static_cast<float*>(audioData);
     if (output == nullptr || numFrames <= 0) return oboe::DataCallbackResult::Continue;
+    const bool trace = tracingEnabled();
+    TraceSection callbackTrace("sfz.audio.callback", trace);
     const auto callbackStart = std::chrono::steady_clock::now();
     enableFlushToZero();
     callbackSerial_.fetch_add(1, std::memory_order_relaxed);
@@ -1108,11 +1184,14 @@ oboe::DataCallbackResult AudioEngine::onAudioReady(oboe::AudioStream* audioStrea
 
     Performance* performance = audioPerformance_.load(std::memory_order_acquire);
 
-    Event batch[256];
-    int count = 0;
-    while ((count = events_.popAll(batch, 256)) > 0) {
-        for (int i = 0; i < count; ++i) {
-            handleEvent(batch[i], performance, static_cast<double>(sampleRate_.load()));
+    {
+        TraceSection eventTrace("sfz.audio.events", trace);
+        Event batch[256];
+        int count = 0;
+        while ((count = events_.popAll(batch, 256)) > 0) {
+            for (int i = 0; i < count; ++i) {
+                handleEvent(batch[i], performance, static_cast<double>(sampleRate_.load()));
+            }
         }
     }
 
@@ -1124,6 +1203,22 @@ oboe::DataCallbackResult AudioEngine::onAudioReady(oboe::AudioStream* audioStrea
         slotTranspose_[0].load(std::memory_order_relaxed),
         slotTranspose_[1].load(std::memory_order_relaxed)
     };
+    {
+    TraceSection voiceTrace("sfz.audio.voices", trace);
+    // Snapshot the controller state once per block. Voices consume this
+    // instead of rebuilding a modulator source state for every render call.
+    std::array<Sf2ModSourceState, 16> modStates{};
+    for (size_t ch = 0; ch < modStates.size(); ++ch) {
+        const auto& channel = channels_[ch];
+        auto& state = modStates[ch];
+        state.cc = channel.cc.data();
+        state.channelPressure = channel.channelPressure;
+        state.polyPressure = channel.polyPressure;
+        state.pitchWheel =
+            clampf((static_cast<float>(channel.bendRaw) - 8192.0f) / 8192.0f, -1.0f, 1.0f);
+        state.pitchWheelRange = channel.bendRange;
+        state.revision = channel.revision;
+    }
     for (auto& voice : voices_) {
         if (!voice.active()) continue;
         const auto& channel = channels_[voice.channel()];
@@ -1134,7 +1229,9 @@ oboe::DataCallbackResult AudioEngine::onAudioReady(oboe::AudioStream* audioStrea
                         channel.volume * channel.expression * channel.softPedal,
                         channel.modWheel, channel.pan, channel.filterCutoffCents,
                         channel.filterResonanceDb, slotGains[voiceSlot],
-                        slotTransposes[voiceSlot]);
+                        slotTransposes[voiceSlot],
+                        modStates[static_cast<size_t>(voice.channel())]);
+    }
     }
 
     // Some SoundFonts (and especially reverse/soundboard samples) contain a
@@ -1142,28 +1239,41 @@ oboe::DataCallbackResult AudioEngine::onAudioReady(oboe::AudioStream* audioStrea
     // every attack. A gentle one-pole DC blocker removes it without touching
     // the audible bass range.
     constexpr float kDcPole = 0.9995f;
-    for (int i = 0; i < numFrames; ++i) {
-        const float inL = output[static_cast<size_t>(i) * 2];
-        const float inR = output[static_cast<size_t>(i) * 2 + 1];
-        const float outL = inL - dcX1L_ + kDcPole * dcY1L_;
-        const float outR = inR - dcX1R_ + kDcPole * dcY1R_;
-        dcX1L_ = inL;
-        dcX1R_ = inR;
-        dcY1L_ = outL;
-        dcY1R_ = outR;
-        output[static_cast<size_t>(i) * 2] = outL;
-        output[static_cast<size_t>(i) * 2 + 1] = outR;
+    {
+        TraceSection dcTrace("sfz.audio.dc", trace);
+        for (int i = 0; i < numFrames; ++i) {
+            const float inL = output[static_cast<size_t>(i) * 2];
+            const float inR = output[static_cast<size_t>(i) * 2 + 1];
+            const float outL = inL - dcX1L_ + kDcPole * dcY1L_;
+            const float outR = inR - dcX1R_ + kDcPole * dcY1R_;
+            dcX1L_ = inL;
+            dcX1R_ = inR;
+            dcY1L_ = outL;
+            dcY1R_ = outR;
+            output[static_cast<size_t>(i) * 2] = outL;
+            output[static_cast<size_t>(i) * 2 + 1] = outR;
+        }
     }
 
-    effects_.process(output, numFrames, dbToGain(masterGainDb_.load(std::memory_order_relaxed)));
-    if (recordMetronome_.load(std::memory_order_relaxed)) {
-        metronome_.process(output, numFrames);
-        recorder_.capture(output, numFrames);
-    } else {
-        recorder_.capture(output, numFrames);
-        metronome_.process(output, numFrames);
+    {
+        TraceSection effectsTrace("sfz.audio.effects", trace);
+        effects_.process(output, numFrames,
+                         dbToGain(masterGainDb_.load(std::memory_order_relaxed)));
     }
-    updateMeters(output, numFrames);
+    {
+        TraceSection recordTrace("sfz.audio.record", trace);
+        if (recordMetronome_.load(std::memory_order_relaxed)) {
+            metronome_.process(output, numFrames);
+            recorder_.capture(output, numFrames);
+        } else {
+            recorder_.capture(output, numFrames);
+            metronome_.process(output, numFrames);
+        }
+    }
+    {
+        TraceSection meterTrace("sfz.audio.meters", trace);
+        updateMeters(output, numFrames);
+    }
 
     int slotCounts[2] = {0, 0};
     for (const auto& voice : voices_) {
@@ -1172,6 +1282,9 @@ oboe::DataCallbackResult AudioEngine::onAudioReady(oboe::AudioStream* audioStrea
     slotActiveVoices_[0].store(slotCounts[0], std::memory_order_relaxed);
     slotActiveVoices_[1].store(slotCounts[1], std::memory_order_relaxed);
     activeVoices_.store(slotCounts[0] + slotCounts[1], std::memory_order_relaxed);
+    if (trace) {
+        traceCounter("sfz.audio.active_voices", slotCounts[0] + slotCounts[1]);
+    }
 
     const int rate = sampleRate_.load(std::memory_order_relaxed);
     if (rate > 0) {
@@ -1187,6 +1300,10 @@ oboe::DataCallbackResult AudioEngine::onAudioReady(oboe::AudioStream* audioStrea
         const float smoothed =
             dspLoad_.load(std::memory_order_relaxed) * 0.9f + load * 0.1f;
         dspLoad_.store(smoothed, std::memory_order_relaxed);
+        if (trace) {
+            traceCounter("sfz.audio.dsp_load_permille",
+                         static_cast<int64_t>(smoothed * 1000.0f));
+        }
         const uint32_t micros = static_cast<uint32_t>(
             std::min<int64_t>(elapsedNs / 1000, std::numeric_limits<uint32_t>::max()));
         const uint32_t write = callbackUsWrite_.load(std::memory_order_relaxed);
@@ -1275,6 +1392,8 @@ void AudioEngine::handleEvent(const Event& event, Performance* performance, doub
         case EventType::ControlChange: {
             const int cc = event.data1;
             const int value = event.data2;
+            const uint64_t controllerRevision = channel.revision + 1;
+            channel.revision = controllerRevision;
             if (cc >= 0 && cc < 128) {
                 channel.cc[static_cast<size_t>(cc)] = static_cast<float>(value) / 127.0f;
             }
@@ -1325,6 +1444,7 @@ void AudioEngine::handleEvent(const Event& event, Performance* performance, doub
                 const float keepBendRange = pitchBendRange_.load(std::memory_order_relaxed);
                 channel = ChannelState{};
                 channel.bendRange = keepBendRange;
+                channel.revision = controllerRevision;
                 if (wasSustain) handleSustainOff(performance, event.channel);
             } else if (cc == 123) {
                 stopChannelVoices(event.channel, false);
@@ -1332,12 +1452,15 @@ void AudioEngine::handleEvent(const Event& event, Performance* performance, doub
             break;
         }
         case EventType::ChannelPressure:
+            ++channel.revision;
             channel.channelPressure = static_cast<float>(event.data1) / 127.0f;
             break;
         case EventType::PolyPressure:
+            ++channel.revision;
             channel.polyPressure = static_cast<float>(event.data2) / 127.0f;
             break;
         case EventType::PitchBend:
+            ++channel.revision;
             channel.bendRaw = event.value;
             break;
         case EventType::AllNotesOff:
@@ -1356,8 +1479,10 @@ void AudioEngine::handleEvent(const Event& event, Performance* performance, doub
         case EventType::ResetControllers: {
             const float keepBendRange = pitchBendRange_.load(std::memory_order_relaxed);
             for (auto& ch : channels_) {
+                const uint64_t revision = ch.revision + 1;
                 ch = ChannelState{};
                 ch.bendRange = keepBendRange;
+                ch.revision = revision;
             }
             for (auto& voice : voices_) {
                 if (voice.active() && voice.sustained()) voice.release(false);
@@ -1555,6 +1680,7 @@ void AudioEngine::triggerNoteOn(Performance&, int note, int velocity, int channe
         modState.pitchWheel =
             clampf((static_cast<float>(channelState.bendRaw) - 8192.0f) / 8192.0f, -1.0f, 1.0f);
         modState.pitchWheelRange = channelState.bendRange;
+        modState.revision = channelState.revision;
         voice->start(&region.definition, region.sample.get(), &instrument, slot, note, velocity,
                      channel, static_cast<double>(sampleRate_.load()), true, ++voiceOrder_,
                      slotGain, slotTranspose, modState);
@@ -1637,6 +1763,7 @@ void AudioEngine::triggerReleaseRegions(const Instrument& instrument, int slot, 
         modState.pitchWheel =
             clampf((static_cast<float>(channelState.bendRaw) - 8192.0f) / 8192.0f, -1.0f, 1.0f);
         modState.pitchWheelRange = channelState.bendRange;
+        modState.revision = channelState.revision;
         voice->start(&region.definition, region.sample.get(), &instrument, slot, note, velocity,
                      channel, static_cast<double>(sampleRate_.load()), false, ++voiceOrder_,
                      slotGain, slotTranspose, modState);

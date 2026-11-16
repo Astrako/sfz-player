@@ -47,6 +47,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -62,6 +63,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -356,30 +358,7 @@ fun KeyboardDock(
                         )
                 )
             }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(24.dp)
-                    .padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = stringResource(R.string.chord_label),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = chordLabel ?: "—",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (chordLabel != null) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                    }
-                )
-            }
+            ChordBar(chordLabel)
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -441,6 +420,35 @@ fun KeyboardDock(
 }
 
 @Composable
+private fun ChordBar(chordLabel: String?) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(24.dp)
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = stringResource(R.string.chord_label),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = chordLabel ?: "—",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.testTag("chord_value"),
+            color = if (chordLabel != null) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+            }
+        )
+    }
+}
+
+@Composable
 private fun PianoKeys(
     octave: Int,
     touchVelocity: Boolean,
@@ -475,15 +483,10 @@ private fun PianoKeys(
     val currentTouchVelocity by rememberUpdatedState(touchVelocity)
     val currentNoteOn by rememberUpdatedState(onNoteOn)
     val currentNoteOff by rememberUpdatedState(onNoteOff)
-    val labelPaint = remember {
-        Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            textAlign = Paint.Align.CENTER
-        }
-    }
-    val labelColor = colors.label
+    val whiteKeys = remember(keys) { keys.filterNot { it.black } }
+    val blackKeys = remember(keys) { keys.filter { it.black } }
 
-    fun press(key: PianoKey, position: Offset, height: Float) {
+    fun press(key: PianoKey, position: Offset) {
         val existing = activeNotes[key.note] ?: 0
         if (existing == 0) {
             val normalized = ((position.y - key.rect.top) / key.rect.height).coerceIn(0f, 1f)
@@ -508,12 +511,12 @@ private fun PianoKeys(
         }
     }
 
-    Canvas(
+    Box(
         modifier = modifier
             .onSizeChanged { keyboardSize = it }
+            .testTag("piano_keys")
             .pointerInput(keys) {
                 awaitEachGesture {
-                    val height = size.height.toFloat()
                     val held = mutableMapOf<PointerId, PianoKey>()
 
                     fun keyAt(position: Offset): PianoKey? {
@@ -525,7 +528,7 @@ private fun PianoKeys(
                         val key = keyAt(change.position)
                         if (key != null) {
                             held[change.id] = key
-                            press(key, change.position, height)
+                            press(key, change.position)
                         }
                         change.consume()
                     }
@@ -546,7 +549,7 @@ private fun PianoKeys(
                                 } else if (old == null || old.note != key.note) {
                                     if (old != null) release(old)
                                     held[change.id] = key
-                                    press(key, change.position, height)
+                                    press(key, change.position)
                                 }
                             } else {
                                 held.remove(change.id)?.let { release(it) }
@@ -559,14 +562,162 @@ private fun PianoKeys(
                 }
             }
     ) {
-        val whiteWidth = size.width / whiteCount
-        val corner = CornerRadius(4.dp.toPx(), 4.dp.toPx())
-        drawRoundRect(color = colors.bed, cornerRadius = CornerRadius(12.dp.toPx(), 12.dp.toPx()))
+        PianoKeyBackground(
+            whiteKeys = whiteKeys,
+            blackKeys = blackKeys,
+            colors = colors,
+            noteLabels = noteLabels,
+            whiteCount = whiteCount,
+            modifier = Modifier.matchParentSize()
+        )
+        PianoKeyOverlay(
+            whiteKeys = whiteKeys,
+            blackKeys = blackKeys,
+            activeNotes = activeNotes,
+            externalActiveNotes = externalActiveNotes,
+            accent = accent,
+            colors = colors,
+            noteLabels = noteLabels,
+            whiteCount = whiteCount,
+            modifier = Modifier.matchParentSize()
+        )
+    }
+}
 
-        // White keys first, then black keys on top.
-        for (key in keys.filterNot { it.black }) {
-            val active = activeNotes.containsKey(key.note) ||
-                externalActiveNotes.contains(key.note)
+@Composable
+private fun PianoKeyBackground(
+    whiteKeys: List<PianoKey>,
+    blackKeys: List<PianoKey>,
+    colors: KeyboardColors,
+    noteLabels: Boolean,
+    whiteCount: Int,
+    modifier: Modifier = Modifier
+) {
+    val labelPaint = remember(colors) {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+            color = colors.label.toArgb()
+        }
+    }
+    Canvas(
+        modifier = modifier.drawWithCache {
+            val whiteBrush = Brush.verticalGradient(
+                listOf(colors.whiteTop, colors.whiteBottom)
+            )
+            val blackBrush = Brush.verticalGradient(
+                listOf(colors.blackTop, colors.blackBottom)
+            )
+            val corner = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+            val bedCorner = CornerRadius(12.dp.toPx(), 12.dp.toPx())
+            val whiteWidth = size.width / whiteCount
+            labelPaint.textSize =
+                if (whiteWidth > 34.dp.toPx()) 10.sp.toPx() else 7.sp.toPx()
+            onDrawBehind {
+                drawRoundRect(color = colors.bed, cornerRadius = bedCorner)
+                // White keys first, then black keys on top.
+                for (key in whiteKeys) {
+                    val rect = Rect(
+                        key.rect.left + 1.dp.toPx(),
+                        key.rect.top + 3.dp.toPx(),
+                        key.rect.right - 1.dp.toPx(),
+                        key.rect.bottom - 1.dp.toPx()
+                    )
+                    drawRoundRect(
+                        brush = whiteBrush,
+                        topLeft = rect.topLeft,
+                        size = rect.size,
+                        cornerRadius = corner
+                    )
+                    drawLine(
+                        color = colors.whiteEdge,
+                        start = Offset(rect.left, rect.bottom),
+                        end = Offset(rect.right, rect.bottom),
+                        strokeWidth = 1.dp.toPx()
+                    )
+                }
+                for (key in blackKeys) {
+                    val rect = Rect(
+                        key.rect.left,
+                        key.rect.top + 2.dp.toPx(),
+                        key.rect.right,
+                        key.rect.bottom
+                    )
+                    drawRoundRect(
+                        color = Color.Black.copy(alpha = 0.55f),
+                        topLeft = Offset(rect.left, rect.top + 3.dp.toPx()),
+                        size = Size(rect.width, rect.height),
+                        cornerRadius = corner
+                    )
+                    drawRoundRect(
+                        brush = blackBrush,
+                        topLeft = rect.topLeft,
+                        size = rect.size,
+                        cornerRadius = corner
+                    )
+                    drawRoundRect(
+                        color = Color.White.copy(alpha = 0.12f),
+                        topLeft = Offset(rect.left + 3.dp.toPx(), rect.top + 4.dp.toPx()),
+                        size = Size(rect.width - 6.dp.toPx(), 2.dp.toPx()),
+                        cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx())
+                    )
+                }
+                if (noteLabels) {
+                    for (key in whiteKeys) {
+                        drawIntoCanvas { canvas ->
+                            canvas.nativeCanvas.drawText(
+                                noteLabel(key.note),
+                                key.rect.center.x,
+                                size.height - 7.dp.toPx(),
+                                labelPaint
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    ) { }
+}
+
+@Composable
+private fun PianoKeyOverlay(
+    whiteKeys: List<PianoKey>,
+    blackKeys: List<PianoKey>,
+    activeNotes: Map<Int, Int>,
+    externalActiveNotes: Set<Int>,
+    accent: Color,
+    colors: KeyboardColors,
+    noteLabels: Boolean,
+    whiteCount: Int,
+    modifier: Modifier = Modifier
+) {
+    val labelPaint = remember(colors) {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+            color = colors.label.toArgb()
+        }
+    }
+    Canvas(modifier) {
+        if (activeNotes.isEmpty() && externalActiveNotes.isEmpty()) return@Canvas
+        val corner = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+        val activeWhiteBrush = Brush.verticalGradient(
+            listOf(accent, accent.copy(alpha = 0.72f))
+        )
+        val activeBlackBrush = Brush.verticalGradient(
+            listOf(accent, accent.copy(alpha = 0.6f))
+        )
+        val whiteWidth = size.width / whiteCount
+        labelPaint.textSize = if (whiteWidth > 34.dp.toPx()) 10.sp.toPx() else 7.sp.toPx()
+
+        // Only active keys are painted here. The static background stays
+        // cached while notes change.
+        for (key in whiteKeys) {
+            if (!activeNotes.containsKey(key.note) &&
+                !externalActiveNotes.contains(key.note)
+            ) {
+                continue
+            }
             val rect = Rect(
                 key.rect.left + 1.dp.toPx(),
                 key.rect.top + 3.dp.toPx(),
@@ -574,25 +725,34 @@ private fun PianoKeys(
                 key.rect.bottom - 1.dp.toPx()
             )
             drawRoundRect(
-                brush = if (active) {
-                    Brush.verticalGradient(listOf(accent, accent.copy(alpha = 0.72f)))
-                } else {
-                    Brush.verticalGradient(listOf(colors.whiteTop, colors.whiteBottom))
-                },
+                brush = activeWhiteBrush,
                 topLeft = rect.topLeft,
                 size = rect.size,
                 cornerRadius = corner
             )
             drawLine(
-                color = if (active) accent.copy(alpha = 0.9f) else colors.whiteEdge,
+                color = accent.copy(alpha = 0.9f),
                 start = Offset(rect.left, rect.bottom),
                 end = Offset(rect.right, rect.bottom),
                 strokeWidth = 1.dp.toPx()
             )
+            if (noteLabels) {
+                drawIntoCanvas { canvas ->
+                    canvas.nativeCanvas.drawText(
+                        noteLabel(key.note),
+                        key.rect.center.x,
+                        size.height - 7.dp.toPx(),
+                        labelPaint
+                    )
+                }
+            }
         }
-        for (key in keys.filter { it.black }) {
-            val active = activeNotes.containsKey(key.note) ||
-                externalActiveNotes.contains(key.note)
+        for (key in blackKeys) {
+            if (!activeNotes.containsKey(key.note) &&
+                !externalActiveNotes.contains(key.note)
+            ) {
+                continue
+            }
             val rect = Rect(
                 key.rect.left,
                 key.rect.top + 2.dp.toPx(),
@@ -606,37 +766,17 @@ private fun PianoKeys(
                 cornerRadius = corner
             )
             drawRoundRect(
-                brush = if (active) {
-                    Brush.verticalGradient(listOf(accent, accent.copy(alpha = 0.6f)))
-                } else {
-                    Brush.verticalGradient(listOf(colors.blackTop, colors.blackBottom))
-                },
+                brush = activeBlackBrush,
                 topLeft = rect.topLeft,
                 size = rect.size,
                 cornerRadius = corner
             )
             drawRoundRect(
-                color = if (active) Color.White.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.12f),
+                color = Color.White.copy(alpha = 0.35f),
                 topLeft = Offset(rect.left + 3.dp.toPx(), rect.top + 4.dp.toPx()),
                 size = Size(rect.width - 6.dp.toPx(), 2.dp.toPx()),
                 cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx())
             )
-        }
-
-        if (noteLabels) {
-            labelPaint.color = labelColor.toArgb()
-            labelPaint.textSize = if (whiteWidth > 34.dp.toPx()) 10.sp.toPx() else 7.sp.toPx()
-            for (key in keys.filter { !it.black }) {
-                val label = noteLabel(key.note)
-                drawIntoCanvas { canvas ->
-                    canvas.nativeCanvas.drawText(
-                        label,
-                        key.rect.center.x,
-                        size.height - 7.dp.toPx(),
-                        labelPaint
-                    )
-                }
-            }
         }
     }
 }

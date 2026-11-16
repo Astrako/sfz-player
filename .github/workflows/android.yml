@@ -39,6 +39,20 @@ jobs:
             -lm -o /tmp/sfz-player-native-tests
           /tmp/sfz-player-native-tests
 
+      - name: Native DSP benchmark
+        run: |
+          gcc -std=c11 -O3 -Iapp/src/main/cpp \
+            -c app/src/main/cpp/third_party/stb_vorbis.c \
+            -o /tmp/sfz-player-stb-bench.o
+          g++ -std=c++20 -O3 -DNDEBUG -Iapp/src/main/cpp \
+            tests/bench_dsp.cpp \
+            app/src/main/cpp/effects.cpp \
+            app/src/main/cpp/voice.cpp \
+            app/src/main/cpp/sample.cpp \
+            app/src/main/cpp/path_utils.cpp \
+            /tmp/sfz-player-stb-bench.o -lm -o /tmp/sfz-player-bench
+          /tmp/sfz-player-bench
+
       - name: Native tests with sanitizers
         run: |
           g++ -std=c++20 -O1 -g -fno-omit-frame-pointer \
@@ -71,7 +85,8 @@ jobs:
       - name: Unit tests, lint and APKs
         run: |
           ./gradlew :app:testDebugUnitTest :app:lintDebug \
-            :app:assembleDebug :app:assembleRelease --no-daemon
+            :app:assembleDebug :app:assembleDebugAndroidTest \
+            :app:assembleRelease --no-daemon
 
       - name: Upload debug and release APKs
         uses: actions/upload-artifact@v4

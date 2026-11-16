@@ -7,6 +7,7 @@
 #include "sf2_modulation.h"
 #include "sfz.h"
 
+#include <atomic>
 #include <cstdint>
 
 namespace sfz {
@@ -35,7 +36,8 @@ public:
     void renderAdd(float* interleavedStereo, int frames, float pitchBendSemitones,
                    float channelGain, float modWheel, float channelPan,
                    float channelFilterCents, float channelResonanceDb,
-                   float slotGain, int slotTranspose);
+                   float slotGain, int slotTranspose,
+                   const Sf2ModSourceState& modState);
     void markSustained(bool sustain) { sustained_ = sustain; }
     void releaseSustain();
     void setLayerGain(float gain) { layerGain_ = clampf(gain, 0.0f, 8.0f); }
@@ -54,6 +56,28 @@ public:
     [[nodiscard]] bool fadingOut() const { return fadingOut_; }
     [[nodiscard]] float fadeGain() const { return fadeGain_; }
 
+    // Lock-free playback hints consumed by the low-priority sample streamer.
+    // The audio thread only stores to these once per rendered block.
+    [[nodiscard]] const Instrument* streamInstrument() const {
+        return streamInstrument_.load(std::memory_order_relaxed);
+    }
+    [[nodiscard]] const Sample* streamSample() const {
+        return streamSample_.load(std::memory_order_relaxed);
+    }
+    [[nodiscard]] int64_t streamPosition() const {
+        return streamPosition_.load(std::memory_order_relaxed);
+    }
+    [[nodiscard]] int64_t streamPrefetchStart() const {
+        return streamPrefetchStart_.load(std::memory_order_relaxed);
+    }
+    [[nodiscard]] int64_t streamPrefetchEnd() const {
+        return streamPrefetchEnd_.load(std::memory_order_relaxed);
+    }
+    void storeStreamPrefetchRange(int64_t start, int64_t end) {
+        streamPrefetchStart_.store(start, std::memory_order_relaxed);
+        streamPrefetchEnd_.store(end, std::memory_order_relaxed);
+    }
+
 private:
     void readInterpolatedPair(const Sample& sample, double position, float& outL,
                               float& outR) const;
@@ -63,6 +87,8 @@ private:
     void updateFilter(double outputSampleRate);
     void applySf2Modulators(const Sf2ModSourceState& state);
     void updateAmpLfoRange();
+    void storeStreamHint();
+    void clearStreamHint();
 
     const Region* region_ = nullptr;
     const Sample* sample_ = nullptr;
@@ -136,6 +162,12 @@ private:
     float sf2Pan_ = 0.0f;
     float baseGain_ = 1.0f;
     Sf2ModSourceState modState_{};
+    uint64_t lastModRevision_ = 0;
+    std::atomic<const Instrument*> streamInstrument_{nullptr};
+    std::atomic<const Sample*> streamSample_{nullptr};
+    std::atomic<int64_t> streamPosition_{0};
+    std::atomic<int64_t> streamPrefetchStart_{0};
+    std::atomic<int64_t> streamPrefetchEnd_{0};
     AdsrEnvelope ampEnvelope_;
     AdsrEnvelope filterEnvelope_;
     StateVariableFilter filterLeft_;

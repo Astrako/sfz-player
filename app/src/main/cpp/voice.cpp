@@ -56,6 +56,9 @@ void Voice::start(const Region* region, const Sample* sample, const Instrument* 
     velocity_ = clampi(velocity, 1, 127);
     channel_ = clampi(channel, 0, 15);
     modState_ = modState;
+    modState_.note = note_;
+    modState_.velocity = velocity_;
+    lastModRevision_ = modState_.revision;
     outputSampleRate_ = outputSampleRate;
     held_ = held;
     sustained_ = false;
@@ -185,6 +188,22 @@ void Voice::start(const Region* region, const Sample* sample, const Instrument* 
     vibratoIncrement_ = (2.0 * kPi * 5.4) / outputSampleRate;
     updatePitch(outputSampleRate, 0.0f, 0.0f);
     updateFilter(outputSampleRate);
+    streamPrefetchStart_.store(0, std::memory_order_relaxed);
+    streamPrefetchEnd_.store(0, std::memory_order_relaxed);
+    storeStreamHint();
+}
+
+void Voice::storeStreamHint() {
+    streamInstrument_.store(instrument_, std::memory_order_relaxed);
+    streamSample_.store(sample_, std::memory_order_relaxed);
+    streamPosition_.store(static_cast<int64_t>(position_), std::memory_order_relaxed);
+}
+
+void Voice::clearStreamHint() {
+    streamInstrument_.store(nullptr, std::memory_order_relaxed);
+    streamSample_.store(nullptr, std::memory_order_relaxed);
+    streamPrefetchStart_.store(0, std::memory_order_relaxed);
+    streamPrefetchEnd_.store(0, std::memory_order_relaxed);
 }
 
 void Voice::updateAmpLfoRange() {
@@ -342,7 +361,8 @@ void Voice::readInterpolatedPairFast(const Sample& sample, double position, floa
 void Voice::renderAdd(float* interleavedStereo, int frames, float pitchBendSemitones,
                       float channelGain, float modWheel, float channelPan,
                       float channelFilterCents, float channelResonanceDb,
-                      float slotGain, int slotTranspose) {
+                      float slotGain, int slotTranspose,
+                      const Sf2ModSourceState& modState) {
     if (!active_ || region_ == nullptr || sample_ == nullptr || interleavedStereo == nullptr) return;
     slotGain_ = clampf(slotGain, 0.0f, 4.0f);
     if (slotTranspose != lastSlotTranspose_) {
@@ -351,16 +371,20 @@ void Voice::renderAdd(float* interleavedStereo, int frames, float pitchBendSemit
         updatePitch(outputSampleRate_, lastPitchBend_, clampf(lastModWheel_, 0.0f, 1.0f));
     }
 
-    // Re-evaluate SF2 modulators with the current controller state. This makes
-    // custom CC/pitch-wheel modulators respond on held notes instead of only at
-    // note-on.
-    if (region_->sf2Modulators.empty() == false) {
-        const float range = std::max(0.01f, modState_.pitchWheelRange);
-        modState_.pitchWheel = clampf(pitchBendSemitones / range, -1.0f, 1.0f);
+    // Re-evaluate SF2 modulators only when a controller that can feed them
+    // changed. Previously every block re-ran the full modulator list for every
+    // SF2 voice, even when nothing had moved.
+    if (region_->sf2Modulators.empty() == false &&
+        modState.revision != lastModRevision_) {
+        Sf2ModSourceState updated = modState;
+        updated.note = note_;
+        updated.velocity = velocity_;
+        modState_ = updated;
         applySf2Modulators(modState_);
         gain_ = baseGain_ * sf2Gain_;
         updatePitch(outputSampleRate_, pitchBendSemitones, clampf(modWheel, 0.0f, 1.0f));
         updateFilter(outputSampleRate_);
+        lastModRevision_ = modState.revision;
     }
 
     if (channelFilterCents != lastChannelFilterCents_ ||
@@ -517,6 +541,11 @@ void Voice::renderAdd(float* interleavedStereo, int frames, float pitchBendSemit
             if (vibratoPhase_ >= kTwoPiF) vibratoPhase_ -= kTwoPiF;
         }
     }
+    if (active_) {
+        storeStreamHint();
+    } else {
+        clearStreamHint();
+    }
 }
 
 void Voice::release(bool fast) {
@@ -586,6 +615,7 @@ void Voice::kill() {
     fadingOut_ = false;
     fadeGain_ = 0.0f;
     ampEnvelope_.forceRelease(0.001f);
+    clearStreamHint();
 }
 
 } // namespace sfz
