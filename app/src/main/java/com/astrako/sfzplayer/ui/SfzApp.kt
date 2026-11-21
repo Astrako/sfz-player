@@ -99,6 +99,8 @@ fun SfzApp(viewModel: PlayerViewModel) {
     val connectedMidi by viewModel.connectedMidi.collectAsStateWithLifecycle()
     val midiActiveNotes by viewModel.midiActiveNotes.collectAsStateWithLifecycle()
     val currentChord by viewModel.currentChord.collectAsStateWithLifecycle()
+    val currentKey by viewModel.currentKey.collectAsStateWithLifecycle()
+    val chordProgression by viewModel.chordProgression.collectAsStateWithLifecycle()
     val presets by viewModel.presets.collectAsStateWithLifecycle()
     val activePresetId by viewModel.activePresetId.collectAsStateWithLifecycle()
 
@@ -194,6 +196,8 @@ fun SfzApp(viewModel: PlayerViewModel) {
                     keyboardLatch = settings.keyboardLatch,
                     onKeyboardLatch = viewModel::setKeyboardLatch,
                     chordLabel = currentChord,
+                    keyLabel = currentKey,
+                    progressionLabel = chordProgression.joinToString("  ·  "),
                     sustain = sustain,
                     octave = octave,
                     touchVelocity = settings.touchVelocity,
@@ -265,6 +269,8 @@ private fun MainShell(
     keyboardLatch: Boolean,
     onKeyboardLatch: (Boolean) -> Unit,
     chordLabel: String?,
+    keyLabel: String?,
+    progressionLabel: String?,
     sustain: Boolean,
     octave: Int,
     touchVelocity: Boolean,
@@ -332,7 +338,9 @@ private fun MainShell(
                 onZoomChange = onKeyboardZoom,
                 latch = keyboardLatch,
                 onLatchChange = onKeyboardLatch,
-                chordLabel = chordLabel
+                chordLabel = chordLabel,
+                keyLabel = keyLabel,
+                progressionLabel = progressionLabel
             )
         }
         if (wide) {

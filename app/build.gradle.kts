@@ -22,11 +22,12 @@ android {
         applicationId = "com.astrako.sfzplayer"
         minSdk = 26
         targetSdk = 35
-        versionCode = 22
-        versionName = "1.9.2"
+        versionCode = 23
+        versionName = "1.10.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
+        resourceConfigurations += listOf("en", "es")
 
         ndk {
             if (!abiSplits) {

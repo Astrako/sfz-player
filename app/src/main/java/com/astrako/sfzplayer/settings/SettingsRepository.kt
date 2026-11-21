@@ -158,6 +158,9 @@ data class AppSettings(
     val arpRate: Int = 2,
     val arpPattern: Int = 0,
     val arpGate: Float = 0.6f,
+    val arpSwing: Float = 0f,
+    val arpProbability: Float = 1f,
+    val arpSteps: Int = 0,
     val dashboardCards: List<String> = DefaultDashboardCards,
     val lastInstrumentId: String? = null,
     val metronomeBpm: Int = 120,
@@ -248,6 +251,9 @@ class SettingsRepository(context: Context) {
         arpRate = prefs.getInt(KEY_ARP_RATE, 2).coerceIn(0, 3),
         arpPattern = prefs.getInt(KEY_ARP_PATTERN, 0).coerceIn(0, 3),
         arpGate = prefs.getFloat(KEY_ARP_GATE, 0.6f).coerceIn(0.05f, 0.95f),
+        arpSwing = prefs.getFloat(KEY_ARP_SWING, 0f).coerceIn(0f, 0.75f),
+        arpProbability = prefs.getFloat(KEY_ARP_PROBABILITY, 1f).coerceIn(0.1f, 1f),
+        arpSteps = prefs.getInt(KEY_ARP_STEPS, 0).coerceIn(0, 16),
         dashboardCards = parseStringList(prefs.getString(KEY_DASHBOARD_CARDS, null))
             .ifEmpty { DefaultDashboardCards },
         lastInstrumentId = prefs.getString(KEY_LAST_INSTRUMENT, null),
@@ -324,6 +330,9 @@ class SettingsRepository(context: Context) {
             .putInt(KEY_ARP_RATE, updated.arpRate)
             .putInt(KEY_ARP_PATTERN, updated.arpPattern)
             .putFloat(KEY_ARP_GATE, updated.arpGate)
+            .putFloat(KEY_ARP_SWING, updated.arpSwing)
+            .putFloat(KEY_ARP_PROBABILITY, updated.arpProbability)
+            .putInt(KEY_ARP_STEPS, updated.arpSteps)
             .putString(KEY_DASHBOARD_CARDS, stringListJson(updated.dashboardCards))
             .putString(KEY_LAST_INSTRUMENT, updated.lastInstrumentId)
             .putInt(KEY_METRONOME_BPM, updated.metronomeBpm)
@@ -523,6 +532,9 @@ class SettingsRepository(context: Context) {
         private const val KEY_ARP_RATE = "arp_rate"
         private const val KEY_ARP_PATTERN = "arp_pattern"
         private const val KEY_ARP_GATE = "arp_gate"
+        private const val KEY_ARP_SWING = "arp_swing"
+        private const val KEY_ARP_PROBABILITY = "arp_probability"
+        private const val KEY_ARP_STEPS = "arp_steps"
         private const val KEY_DASHBOARD_CARDS = "dashboard_cards"
         private const val KEY_LAST_INSTRUMENT = "last_instrument"
         private const val KEY_EFFECTS = "current_effects"

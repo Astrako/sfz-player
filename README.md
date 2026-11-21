@@ -4,13 +4,13 @@ Android sampler for **SFZ** and **SoundFont2 (SF2)** instruments, built with a n
 
 ## Deliverable
 
-- Signed release APK: [`dist/sfz-player-1.9.2.apk`](dist/sfz-player-1.9.2.apk)
-- SHA-256: [`dist/sfz-player-1.9.2.apk.sha256`](dist/sfz-player-1.9.2.apk.sha256)
+- Signed release APK: [`dist/sfz-player-1.10.0.apk`](dist/sfz-player-1.10.0.apk)
+- SHA-256: [`dist/sfz-player-1.10.0.apk.sha256`](dist/sfz-player-1.10.0.apk.sha256)
 - Signature report: [`dist/APK-SIGNATURE.txt`](dist/APK-SIGNATURE.txt)
 - APK metadata: [`dist/APK-INFO.txt`](dist/APK-INFO.txt)
 - Full documentation: [`dist/README.md`](dist/README.md)
 
-Package: `com.astrako.sfzplayer` · version 1.9.2 · minSdk 26 · targetSdk 35.
+Package: `com.astrako.sfzplayer` · version 1.10.0 · minSdk 26 · targetSdk 35.
 
 ## Highlights
 
@@ -35,6 +35,10 @@ Package: `com.astrako.sfzplayer` · version 1.9.2 · minSdk 26 · targetSdk 35.
 - Sample streaming: a per-slot low-priority thread follows active voice positions and prefetches the next two seconds, with bounded idle warming.
 - Keyboard rendering split into a cached static key layer and a lightweight active-note overlay.
 - Instrumented Compose tests for the chord bar and keyboard touch path; recording and MIDI input extracted into `RecorderController` and `MidiInputController`.
+- Parsed SoundFont cache: changing SF2 presets reuses the mapping, tables and sample views instead of reparsing the whole font.
+- Key/scale estimation with Roman-numeral chord progression above the keyboard; arpeggiator swing, probability and pattern length.
+- Searchable Settings, sample-memory diagnostics in the load dialog, SF2 fuzzing and native golden audio tests.
+- Resource filtering for the two supported locales and a low-priority recording writer thread.
 - Configurable metronome with seven sounds (including a mechanical tick-tock), tap tempo, beats per bar, subdivisions and accent; the metronome auto-enabled by recording count-in stops again when the recording ends.
 - Optional maximum recording duration, accessible knobs/faders with TalkBack actions and haptic feedback.
 - Optional WAV + MIDI recorder with storage-location picker (app storage or any SAF folder), recording browser, sharing and deletion.

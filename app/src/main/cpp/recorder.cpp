@@ -9,6 +9,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <sys/resource.h>
 
 namespace sfz {
 
@@ -269,6 +270,9 @@ void AudioRecorder::capture(const float* interleavedStereo, int frames) {
 }
 
 void AudioRecorder::writerLoop() {
+    // Encoding FLAC/OGG is CPU intensive. Keep the writer below the audio
+    // callback and UI threads so a long recording cannot starve the engine.
+    setpriority(PRIO_PROCESS, 0, 10);
     std::array<float, kChunkFrames * 2> samples{};
     std::array<uint8_t, kChunkFrames * 2 * 4> pcm{};
     std::array<FLAC__int32, kChunkFrames * 2> flacSamples{};

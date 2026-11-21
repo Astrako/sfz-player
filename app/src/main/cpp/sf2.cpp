@@ -10,6 +10,8 @@
 #include <functional>
 #include <limits>
 #include <map>
+#include <memory>
+#include <mutex>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <tuple>
@@ -328,19 +330,26 @@ struct SampleSliceKeyHash {
 
 class Sf2Loader {
 public:
-    Sf2LoadResult load(const std::string& path, int requestedPreset) {
-        result_.displayName = fileStem(path);
+    // Opens and parses the RIFF tables once. The mapping stays alive in the
+    // cache so subsequent preset changes can reuse the same sample views.
+    bool open(const std::string& path) {
+        result_ = Sf2LoadResult{};
+        displayName_ = fileStem(path);
+        result_.displayName = displayName_;
+        presets_.clear();
+        decoded_.clear();
+        selectedPreset_ = -1;
         fontPath_ = path;
         int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
         if (fd < 0) {
             result_.error = "cannot open " + path;
-            return result_;
+            return false;
         }
         struct stat st {};
         if (::fstat(fd, &st) != 0 || st.st_size < 12) {
             ::close(fd);
             result_.error = "cannot read " + path;
-            return result_;
+            return false;
         }
         const uint64_t fileBytes = static_cast<uint64_t>(st.st_size);
         // The RIFF container itself caps the size at 4 GiB. Do not impose a
@@ -349,13 +358,13 @@ public:
         if (fileBytes > static_cast<uint64_t>(std::numeric_limits<uint32_t>::max())) {
             ::close(fd);
             result_.error = "SoundFont is too large";
-            return result_;
+            return false;
         }
         void* map = ::mmap(nullptr, static_cast<size_t>(fileBytes), PROT_READ, MAP_PRIVATE, fd, 0);
         ::close(fd);
         if (map == MAP_FAILED) {
             result_.error = "cannot map " + path;
-            return result_;
+            return false;
         }
         if (fileBytes <= 512ull * 1024ull * 1024ull) {
             ::madvise(map, static_cast<size_t>(fileBytes), MADV_WILLNEED);
@@ -364,20 +373,38 @@ public:
         mapping_ = std::shared_ptr<const void>(
             static_cast<const uint8_t*>(map), MappingDeleter{fileSize_});
         file_ = static_cast<const uint8_t*>(mapping_.get());
-        const bool parsed = parseFont();
-        if (parsed && requestedPreset == -2) {
+        if (!parseFont()) {
+            mapping_.reset();
+            file_ = nullptr;
+            fileSize_ = 0;
+            return false;
+        }
+        return true;
+    }
+
+    // Builds one preset from the already parsed font. Region and sample lists
+    // are rebuilt, but the underlying mapped sample views are reused.
+    Sf2LoadResult build(int requestedPreset) {
+        result_.ok = false;
+        result_.error.clear();
+        result_.regions.clear();
+        result_.samples.clear();
+        result_.warnings.clear();
+        result_.displayName = displayName_;
+        result_.presets = presets_;
+        result_.selectedPreset = -1;
+        selectedPreset_ = -1;
+        if (requestedPreset == -2) {
             // Metadata-only request used by the preset picker.
             result_.ok = true;
-            result_.error.clear();
-        } else if (parsed) {
-            const bool ok = buildInstrument(requestedPreset);
-            if (!ok && result_.error.empty()) result_.error = "SoundFont has no playable presets";
+            return std::move(result_);
         }
-        mapping_.reset();
-        file_ = nullptr;
-        fileSize_ = 0;
+        const bool ok = buildInstrument(requestedPreset);
+        if (!ok && result_.error.empty()) result_.error = "SoundFont has no playable presets";
         return std::move(result_);
     }
+
+    Sf2LoadResult takeResult() { return std::move(result_); }
 
 private:
     bool parseFont() {
@@ -500,9 +527,9 @@ private:
             instrumentBag_[static_cast<size_t>(i)].modIndex =
                 readU16LE(font_.ibag + static_cast<size_t>(i) * 4 + 2);
         }
-        result_.presets.reserve(static_cast<size_t>(presetHeaderCount_));
+        presets_.reserve(static_cast<size_t>(presetHeaderCount_));
         for (const auto& header : presetHeader_) {
-            result_.presets.push_back(Sf2PresetInfo{header.name, header.bank, header.program});
+            presets_.push_back(Sf2PresetInfo{header.name, header.bank, header.program});
         }
         return true;
     }
@@ -758,8 +785,10 @@ private:
         SampleSliceKey key{primaryId, secondaryId, rawStart, rawEnd, secondaryFrames};
         const auto cached = decoded_.find(key);
         if (cached != decoded_.end()) {
+            const int slot = static_cast<int>(result_.samples.size());
+            result_.samples.push_back(cached->second);
             appendRegion(gens, ranges, sampleHeader_[static_cast<size_t>(primaryId)], rawStart,
-                         frames, cached->second, secondaryId >= 0, modulators);
+                         frames, slot, secondaryId >= 0, modulators);
             return;
         }
 
@@ -793,8 +822,8 @@ private:
             return;
         }
         const int slot = static_cast<int>(result_.samples.size());
-        result_.samples.push_back(std::move(sample));
-        decoded_.emplace(key, slot);
+        result_.samples.push_back(sample);
+        decoded_.emplace(key, std::move(sample));
         appendRegion(gens, ranges, sampleHeader_[static_cast<size_t>(primaryId)], rawStart, frames,
                      slot, secondaryId >= 0, modulators);
     }
@@ -943,16 +972,61 @@ private:
     std::vector<SampleHeader> sampleHeader_;
     std::vector<Bag> presetBag_;
     std::vector<Bag> instrumentBag_;
-    std::unordered_map<SampleSliceKey, int, SampleSliceKeyHash> decoded_;
+    std::unordered_map<SampleSliceKey, std::shared_ptr<Sample>, SampleSliceKeyHash> decoded_;
+    std::vector<Sf2PresetInfo> presets_;
+    std::string displayName_;
     int selectedPreset_ = -1;
     Sf2LoadResult result_;
 };
 
+// Small LRU of parsed fonts. Switching presets inside a large SoundFont used
+// to remap and reparse the whole RIFF container; keeping the parsed tables and
+// sample views alive makes the next preset build almost instant.
+constexpr size_t kMaxCachedFonts = 2;
+
+struct CachedFont {
+    std::string path;
+    uint64_t size = 0;
+    uint64_t inode = 0;
+    int64_t mtime = 0;
+    std::shared_ptr<Sf2Loader> loader;
+};
+
+std::mutex gFontCacheMutex;
+std::vector<CachedFont> gFontCache;
+
 } // namespace
 
 Sf2LoadResult loadSf2(const std::string& path, int presetIndex) {
-    Sf2Loader loader;
-    return loader.load(path, presetIndex);
+    std::lock_guard<std::mutex> lock(gFontCacheMutex);
+    struct stat st {};
+    const bool haveStat = ::stat(path.c_str(), &st) == 0;
+    const uint64_t size = haveStat ? static_cast<uint64_t>(st.st_size) : 0;
+    const uint64_t inode = haveStat ? static_cast<uint64_t>(st.st_ino) : 0;
+    const int64_t mtime = haveStat ? static_cast<int64_t>(st.st_mtime) : 0;
+    for (size_t i = 0; i < gFontCache.size(); ++i) {
+        CachedFont& entry = gFontCache[i];
+        if (entry.path != path) continue;
+        if (entry.size == size && entry.inode == inode && entry.mtime == mtime) {
+            auto loader = entry.loader;
+            if (i + 1 < gFontCache.size()) {
+                std::rotate(gFontCache.begin() + static_cast<std::ptrdiff_t>(i),
+                            gFontCache.begin() + static_cast<std::ptrdiff_t>(i + 1),
+                            gFontCache.end());
+            }
+            return loader->build(presetIndex);
+        }
+        gFontCache.erase(gFontCache.begin() + static_cast<std::ptrdiff_t>(i));
+        break;
+    }
+
+    auto loader = std::make_shared<Sf2Loader>();
+    if (!loader->open(path)) return loader->takeResult();
+    if (gFontCache.size() >= kMaxCachedFonts) {
+        gFontCache.erase(gFontCache.begin());
+    }
+    gFontCache.push_back(CachedFont{path, size, inode, mtime, loader});
+    return loader->build(presetIndex);
 }
 
 } // namespace sfz

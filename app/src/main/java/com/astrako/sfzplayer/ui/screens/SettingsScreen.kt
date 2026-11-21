@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Backup
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.GridView
@@ -39,6 +40,7 @@ import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Tune
@@ -49,6 +51,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -99,6 +102,11 @@ import com.astrako.sfzplayer.ui.components.StatusChip
 import com.astrako.sfzplayer.ui.components.ToggleRow
 import kotlin.math.roundToInt
 
+private fun settingsMatches(query: String, keywords: String): Boolean {
+    val tokens = query.trim().split(' ').filter { it.isNotBlank() }
+    return tokens.isEmpty() || tokens.all { keywords.contains(it, ignoreCase = true) }
+}
+
 @Composable
 fun SettingsScreen(
     viewModel: PlayerViewModel,
@@ -113,6 +121,7 @@ fun SettingsScreen(
     val instruments by viewModel.instruments.collectAsStateWithLifecycle()
     val audioCapabilities by viewModel.audioCapabilities.collectAsStateWithLifecycle()
     val savedThemes by viewModel.savedThemes.collectAsStateWithLifecycle()
+    var search by remember { mutableStateOf("") }
     var resetDialog by remember { mutableStateOf(false) }
     var reportDialog by remember { mutableStateOf(false) }
     var showSecondaryPicker by remember { mutableStateOf(false) }
@@ -223,6 +232,42 @@ fun SettingsScreen(
                 )
             }
         }
+        OutlinedTextField(
+            value = search,
+            onValueChange = { search = it },
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 2.dp),
+            singleLine = true,
+            placeholder = { Text(stringResource(R.string.settings_search_hint)) },
+            leadingIcon = {
+                Icon(Icons.Rounded.Search, contentDescription = null)
+            },
+            trailingIcon = if (search.isNotEmpty()) {
+                {
+                    IconButton(onClick = { search = "" }) {
+                        Icon(
+                            Icons.Rounded.Close,
+                            contentDescription = stringResource(R.string.action_clear)
+                        )
+                    }
+                }
+            } else {
+                null
+            }
+        )
+        val visible = listOf(
+            "audio sample rate buffer latency focus background sonido muestreo latencia fondo enfoque",
+            "performance polyphony layers split transpose mode rendimiento polifonía capas transponer modo",
+            "theme color appearance dynamic screen tema color apariencia pantalla",
+            "interface density font typography interfaz densidad fuente tipografía",
+            "keyboard skin zoom labels octave teclado etiquetas octava",
+            "arpeggiator arp swing probability gate latch pattern arpegiador probabilidad patrón",
+            "dashboard cards panel panel tarjetas",
+            "backup restore import export copia restaurar importar exportar",
+            "about version license developer acerca versión licencia desarrollador",
+            "report diagnostics reset statistics informe diagnóstico restablecer estadísticas"
+        ).any { settingsMatches(search, it) }
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -230,119 +275,149 @@ fun SettingsScreen(
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            AudioSettingsCard(
-                settings = settings,
-                status = status,
-                capabilities = audioCapabilities,
-                onSampleRate = viewModel::setSampleRate,
-                onBuffer = viewModel::setBufferFrames,
-                onRestart = viewModel::restartAudio,
-                onBackgroundAudio = viewModel::setBackgroundAudio,
-                onAudioFocus = viewModel::setAudioFocus,
-                onResetStats = viewModel::resetAudioStats
-            )
-            PerformanceCard(
-                settings = settings,
-                status = status,
-                secondaryEntry = secondary,
-                onPolyphony = viewModel::setPolyphony,
-                onMaxLayers = viewModel::setMaxLayersPerNote,
-                onMode = viewModel::setPerformanceMode,
-                onChooseSecondary = { showSecondaryPicker = true },
-                onSplit = viewModel::setSplitNote,
-                onPrimaryTranspose = viewModel::setPrimaryTranspose,
-                onSecondaryVolume = viewModel::setSecondaryVolume,
-                onSecondaryTranspose = viewModel::setSecondaryTranspose,
-                onPerInstrument = viewModel::setPerInstrumentSettings
-            )
-            AppearanceCard(
-                settings = settings,
-                savedThemes = savedThemes,
-                onTheme = viewModel::setTheme,
-                onThemeVariant = viewModel::setThemeVariant,
-                onDynamicColor = viewModel::setDynamicColor,
-                onCustomTheme = viewModel::setCustomTheme,
-                onSaveTheme = { saveThemeDialog = true },
-                onApplyTheme = viewModel::applySavedTheme,
-                onDeleteTheme = { themeToDelete = it },
-                onImportThemes = { importThemes.launch(arrayOf("application/json", "text/plain", "*/*")) },
-                onExportThemes = { exportThemes.launch("sfz-player-themes.json") },
-                onKeepScreenOn = viewModel::setKeepScreenOn
-            )
-            InterfaceCard(
-                settings = settings,
-                onUiMode = viewModel::setUiMode,
-                onDensity = viewModel::setUiDensity,
-                onFontScale = viewModel::setUiFontScale,
-                onFontFamily = viewModel::setUiFontFamily
-            )
-            KeyboardSettingsCard(
-                settings = settings,
-                onSkin = viewModel::setKeyboardSkin,
-                onFull88 = viewModel::setKeyboardFull88,
-                onNoteLabels = viewModel::setKeyboardNoteLabels,
-                onZoom = viewModel::setKeyboardZoom
-            )
-            ArpeggiatorCard(
-                settings = settings,
-                onEnabled = viewModel::setArpEnabled,
-                onRate = viewModel::setArpRate,
-                onPattern = viewModel::setArpPattern,
-                onGate = viewModel::setArpGate,
-                onLatch = viewModel::setKeyboardLatch
-            )
-            DashboardSettingsCard(
-                settings = settings,
-                onCards = viewModel::setDashboardCards
-            )
-            BackupSettingsCard(
-                onImport = { importBackup.launch(arrayOf("application/json", "text/plain", "*/*")) },
-                onExport = { exportBackup.launch("sfz-player-backup.json") }
-            )
-            SfzCard {
-                CardHeader(
-                    title = stringResource(R.string.settings_about),
-                    subtitle = stringResource(R.string.settings_version, BuildConfig.VERSION_NAME),
-                    icon = {
-                        Icon(
-                            Icons.Rounded.Info,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.tertiary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                )
-                Spacer(Modifier.height(12.dp))
+            if (!visible) {
                 Text(
-                    text = stringResource(R.string.settings_about_body),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = stringResource(R.string.settings_engine_info),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = stringResource(R.string.settings_licenses_body),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = stringResource(R.string.settings_developer),
-                    style = MaterialTheme.typography.labelSmall,
+                    text = stringResource(R.string.settings_search_empty),
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            SettingsActionCard(
-                onShowReport = { reportDialog = true },
-                onReset = { resetDialog = true },
-                onExportDiagnostics = viewModel::exportDiagnostics,
-                hasReport = current != null
-            )
+            if (settingsMatches(search, "audio sample rate buffer latency focus background sonido muestreo latencia fondo enfoque")) {
+                AudioSettingsCard(
+                    settings = settings,
+                    status = status,
+                    capabilities = audioCapabilities,
+                    onSampleRate = viewModel::setSampleRate,
+                    onBuffer = viewModel::setBufferFrames,
+                    onRestart = viewModel::restartAudio,
+                    onBackgroundAudio = viewModel::setBackgroundAudio,
+                    onAudioFocus = viewModel::setAudioFocus,
+                    onResetStats = viewModel::resetAudioStats
+                )
+            }
+            if (settingsMatches(search, "performance polyphony layers split transpose mode rendimiento polifonía capas transponer modo")) {
+                PerformanceCard(
+                    settings = settings,
+                    status = status,
+                    secondaryEntry = secondary,
+                    onPolyphony = viewModel::setPolyphony,
+                    onMaxLayers = viewModel::setMaxLayersPerNote,
+                    onMode = viewModel::setPerformanceMode,
+                    onChooseSecondary = { showSecondaryPicker = true },
+                    onSplit = viewModel::setSplitNote,
+                    onPrimaryTranspose = viewModel::setPrimaryTranspose,
+                    onSecondaryVolume = viewModel::setSecondaryVolume,
+                    onSecondaryTranspose = viewModel::setSecondaryTranspose,
+                    onPerInstrument = viewModel::setPerInstrumentSettings
+                )
+            }
+            if (settingsMatches(search, "theme color appearance dynamic screen tema color apariencia pantalla")) {
+                AppearanceCard(
+                    settings = settings,
+                    savedThemes = savedThemes,
+                    onTheme = viewModel::setTheme,
+                    onThemeVariant = viewModel::setThemeVariant,
+                    onDynamicColor = viewModel::setDynamicColor,
+                    onCustomTheme = viewModel::setCustomTheme,
+                    onSaveTheme = { saveThemeDialog = true },
+                    onApplyTheme = viewModel::applySavedTheme,
+                    onDeleteTheme = { themeToDelete = it },
+                    onImportThemes = { importThemes.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                    onExportThemes = { exportThemes.launch("sfz-player-themes.json") },
+                    onKeepScreenOn = viewModel::setKeepScreenOn
+                )
+            }
+            if (settingsMatches(search, "interface density font typography interfaz densidad fuente tipografía")) {
+                InterfaceCard(
+                    settings = settings,
+                    onUiMode = viewModel::setUiMode,
+                    onDensity = viewModel::setUiDensity,
+                    onFontScale = viewModel::setUiFontScale,
+                    onFontFamily = viewModel::setUiFontFamily
+                )
+            }
+            if (settingsMatches(search, "keyboard skin zoom labels octave teclado etiquetas octava")) {
+                KeyboardSettingsCard(
+                    settings = settings,
+                    onSkin = viewModel::setKeyboardSkin,
+                    onFull88 = viewModel::setKeyboardFull88,
+                    onNoteLabels = viewModel::setKeyboardNoteLabels,
+                    onZoom = viewModel::setKeyboardZoom
+                )
+            }
+            if (settingsMatches(search, "arpeggiator arp swing probability gate latch pattern arpegiador probabilidad patrón")) {
+                ArpeggiatorCard(
+                    settings = settings,
+                    onEnabled = viewModel::setArpEnabled,
+                    onRate = viewModel::setArpRate,
+                    onPattern = viewModel::setArpPattern,
+                    onGate = viewModel::setArpGate,
+                    onSwing = viewModel::setArpSwing,
+                    onProbability = viewModel::setArpProbability,
+                    onSteps = viewModel::setArpSteps,
+                    onLatch = viewModel::setKeyboardLatch
+                )
+            }
+            if (settingsMatches(search, "dashboard cards panel panel tarjetas")) {
+                DashboardSettingsCard(
+                    settings = settings,
+                    onCards = viewModel::setDashboardCards
+                )
+            }
+            if (settingsMatches(search, "backup restore import export copia restaurar importar exportar")) {
+                BackupSettingsCard(
+                    onImport = { importBackup.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                    onExport = { exportBackup.launch("sfz-player-backup.json") }
+                )
+            }
+            if (settingsMatches(search, "about version license developer acerca versión licencia desarrollador")) {
+                SfzCard {
+                    CardHeader(
+                        title = stringResource(R.string.settings_about),
+                        subtitle = stringResource(R.string.settings_version, BuildConfig.VERSION_NAME),
+                        icon = {
+                            Icon(
+                                Icons.Rounded.Info,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.tertiary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        text = stringResource(R.string.settings_about_body),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = stringResource(R.string.settings_engine_info),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(R.string.settings_licenses_body),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = stringResource(R.string.settings_developer),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            if (settingsMatches(search, "report diagnostics reset statistics informe diagnóstico restablecer estadísticas")) {
+                SettingsActionCard(
+                    onShowReport = { reportDialog = true },
+                    onReset = { resetDialog = true },
+                    onExportDiagnostics = viewModel::exportDiagnostics,
+                    hasReport = current != null
+                )            }
+
             Spacer(Modifier.height(18.dp))
         }
     }
@@ -1209,6 +1284,9 @@ private fun ArpeggiatorCard(
     onRate: (Int) -> Unit,
     onPattern: (Int) -> Unit,
     onGate: (Float) -> Unit,
+    onSwing: (Float) -> Unit,
+    onProbability: (Float) -> Unit,
+    onSteps: (Int) -> Unit,
     onLatch: (Boolean) -> Unit
 ) {
     SfzCard {
@@ -1276,6 +1354,71 @@ private fun ArpeggiatorCard(
             value = settings.arpGate,
             onValueChange = onGate,
             valueRange = 0.05f..0.95f,
+            colors = SliderDefaults.colors(
+                thumbColor = MaterialTheme.colorScheme.tertiary,
+                activeTrackColor = MaterialTheme.colorScheme.tertiary
+            )
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = stringResource(R.string.settings_arp_swing),
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.weight(1f)
+            )
+            StatusChip(
+                text = formatPercent(settings.arpSwing / 0.75f),
+                accent = MaterialTheme.colorScheme.tertiary
+            )
+        }
+        Slider(
+            value = settings.arpSwing,
+            onValueChange = onSwing,
+            valueRange = 0f..0.75f,
+            colors = SliderDefaults.colors(
+                thumbColor = MaterialTheme.colorScheme.tertiary,
+                activeTrackColor = MaterialTheme.colorScheme.tertiary
+            )
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = stringResource(R.string.settings_arp_probability),
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.weight(1f)
+            )
+            StatusChip(
+                text = formatPercent(settings.arpProbability),
+                accent = MaterialTheme.colorScheme.tertiary
+            )
+        }
+        Slider(
+            value = settings.arpProbability,
+            onValueChange = onProbability,
+            valueRange = 0.1f..1f,
+            colors = SliderDefaults.colors(
+                thumbColor = MaterialTheme.colorScheme.tertiary,
+                activeTrackColor = MaterialTheme.colorScheme.tertiary
+            )
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = stringResource(R.string.settings_arp_steps),
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.weight(1f)
+            )
+            StatusChip(
+                text = if (settings.arpSteps == 0) {
+                    stringResource(R.string.settings_arp_steps_all)
+                } else {
+                    settings.arpSteps.toString()
+                },
+                accent = MaterialTheme.colorScheme.tertiary
+            )
+        }
+        Slider(
+            value = settings.arpSteps.toFloat(),
+            onValueChange = { onSteps(it.roundToInt()) },
+            valueRange = 0f..8f,
+            steps = 7,
             colors = SliderDefaults.colors(
                 thumbColor = MaterialTheme.colorScheme.tertiary,
                 activeTrackColor = MaterialTheme.colorScheme.tertiary

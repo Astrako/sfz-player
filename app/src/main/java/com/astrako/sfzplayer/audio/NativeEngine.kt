@@ -310,6 +310,8 @@ class NativeEngine {
                 maxAttackRegionsPerNote = obj.optInt("maxAttackRegionsPerNote", 0),
                 maxReleaseRegionsPerNote = obj.optInt("maxReleaseRegionsPerNote", 0),
                 loadMs = obj.optLong("loadMs", 0L),
+                mappedBytes = obj.optLong("mappedBytes", 0L),
+                ownedBytes = obj.optLong("ownedBytes", 0L),
                 opcodes = readStringArray(obj, "opcodes"),
                 unsupportedOpcodes = readStringArray(obj, "unsupportedOpcodes")
             )

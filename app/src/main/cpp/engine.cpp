@@ -76,6 +76,8 @@ struct LoadReportDetails {
     int maxAttackRegionsPerNote = 0;
     int maxReleaseRegionsPerNote = 0;
     long long loadMs = 0;
+    size_t mappedBytes = 0;
+    size_t ownedBytes = 0;
     std::vector<std::string> opcodes;
     std::vector<std::string> unsupportedOpcodes;
 };
@@ -103,6 +105,8 @@ std::string buildLoadReport(bool ok, const std::string& error, int regions, int 
              << ",\"maxAttackRegionsPerNote\":" << details->maxAttackRegionsPerNote
              << ",\"maxReleaseRegionsPerNote\":" << details->maxReleaseRegionsPerNote
              << ",\"loadMs\":" << details->loadMs
+             << ",\"mappedBytes\":" << details->mappedBytes
+             << ",\"ownedBytes\":" << details->ownedBytes
              << ",\"opcodes\":[";
         for (size_t i = 0; i < details->opcodes.size(); ++i) {
             if (i) json << ',';
@@ -686,6 +690,15 @@ std::string AudioEngine::loadInstrumentInternal(const std::string& path, int pre
         loaded->maxReleaseRegionsPerNote);
     details.maxAttackRegionsPerNote = loaded->maxAttackRegionsPerNote;
     details.maxReleaseRegionsPerNote = loaded->maxReleaseRegionsPerNote;
+    {
+        std::unordered_set<const Sample*> measured;
+        for (const auto& region : loaded->regions) {
+            const Sample* sample = region.sample.get();
+            if (sample == nullptr || !measured.insert(sample).second) continue;
+            details.mappedBytes += sample->mappedBytes();
+            details.ownedBytes += sample->memoryBytes();
+        }
+    }
     loaded->slot = clampi(slot, 0, 1);
     auto toWarm = loaded;
     installInstrument(loaded->slot, std::move(loaded));

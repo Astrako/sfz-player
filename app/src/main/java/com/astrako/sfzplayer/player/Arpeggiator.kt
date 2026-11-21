@@ -1,5 +1,13 @@
 package com.astrako.sfzplayer.player
 
+import kotlin.math.roundToInt
+
+internal data class ArpStepTiming(
+    val preDelayMs: Int,
+    val gateMs: Int,
+    val postDelayMs: Int
+)
+
 internal object Arpeggiator {
     /**
      * Resolves a step to a note index. Pattern values are:
@@ -21,5 +29,19 @@ internal object Arpeggiator {
             3 -> random().coerceIn(0, size - 1)
             else -> step.mod(size)
         }
+    }
+
+    fun timing(stepMs: Int, gate: Float, swing: Float, step: Int): ArpStepTiming {
+        val safeStep = stepMs.coerceAtLeast(20)
+        val preDelay = if (step % 2 == 1) {
+            (safeStep * swing.coerceIn(0f, 0.75f) * 0.5f).roundToInt()
+        } else {
+            0
+        }
+        val gateMs = (safeStep * gate.coerceIn(0.05f, 0.95f))
+            .roundToInt()
+            .coerceIn(5, (safeStep - preDelay).coerceAtLeast(6))
+        val postDelay = (safeStep - gateMs - preDelay).coerceAtLeast(1)
+        return ArpStepTiming(preDelay, gateMs, postDelay)
     }
 }

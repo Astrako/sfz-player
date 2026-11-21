@@ -108,6 +108,8 @@
     <string name="instrument_info_format">Formato</string>
     <string name="instrument_info_size">Tamaño</string>
     <string name="instrument_info_preset">Preset de SoundFont</string>
+    <string name="instrument_info_memory">Memoria de muestras</string>
+    <string name="instrument_info_memory_value">%1$s mapeados · %2$s en RAM</string>
     <string name="instrument_info_layers">Capas por nota</string>
     <string name="instrument_info_layers_value">%1$d ataque · %2$d release</string>
     <string name="instrument_info_opcodes">Opcodes SFZ compatibles</string>
@@ -473,6 +475,8 @@
 
     <!-- Settings -->
     <string name="settings_title">Ajustes</string>
+    <string name="settings_search_hint">Buscar ajustes…</string>
+    <string name="settings_search_empty">Ningún ajuste coincide con la búsqueda.</string>
     <string name="settings_audio">Motor de audio</string>
     <string name="settings_audio_desc">Las frecuencias de muestreo altas y los búferes pequeños reducen la latencia pero consumen más CPU.</string>
     <string name="settings_sample_rate">Frecuencia de muestreo</string>
@@ -611,6 +615,10 @@
     <string name="settings_arp_rate">Velocidad</string>
     <string name="settings_arp_pattern">Patrón</string>
     <string name="settings_arp_gate">Gate</string>
+    <string name="settings_arp_swing">Swing</string>
+    <string name="settings_arp_probability">Probabilidad</string>
+    <string name="settings_arp_steps">Longitud del patrón</string>
+    <string name="settings_arp_steps_all">Todas las notas</string>
     <string name="settings_arp_up">Arriba</string>
     <string name="settings_arp_down">Abajo</string>
     <string name="settings_arp_updown">Arriba/Abajo</string>
@@ -619,6 +627,7 @@
     <string name="settings_arp_latch_desc">Mantiene las notas al soltar las teclas; toca una nota nueva para empezar otro acorde.</string>
     <string name="keyboard_latch">Latch</string>
     <string name="chord_label">ACORDE</string>
+    <string name="key_label">TONALIDAD</string>
     <string name="live_title">Live</string>
     <string name="live_exit">Salir del modo Live</string>
     <string name="live_quick_effects">Macros</string>

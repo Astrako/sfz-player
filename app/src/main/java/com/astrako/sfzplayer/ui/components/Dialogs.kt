@@ -442,6 +442,16 @@ fun InstrumentInfoDialog(
                     label = stringResource(R.string.label_samples),
                     value = current.samples.toString()
                 )
+                if (current.mappedBytes > 0L || current.ownedBytes > 0L) {
+                    InfoRow(
+                        label = stringResource(R.string.instrument_info_memory),
+                        value = stringResource(
+                            R.string.instrument_info_memory_value,
+                            formatBytes(current.mappedBytes),
+                            formatBytes(current.ownedBytes)
+                        )
+                    )
+                }
                 InfoRow(
                     label = stringResource(R.string.instrument_info_layers),
                     value = stringResource(

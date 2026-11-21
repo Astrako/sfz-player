@@ -1,6 +1,6 @@
-SFZ Player 1.9.2
+SFZ Player 1.10.0
 Package: com.astrako.sfzplayer
-package: name='com.astrako.sfzplayer' versionCode='22' versionName='1.9.2' platformBuildVersionName='15' platformBuildVersionCode='35' compileSdkVersion='35' compileSdkVersionCodename='15'
+package: name='com.astrako.sfzplayer' versionCode='23' versionName='1.10.0' platformBuildVersionName='15' platformBuildVersionCode='35' compileSdkVersion='35' compileSdkVersionCodename='15'
 targetSdkVersion:'35'
 uses-permission: name='android.permission.BLUETOOTH_CONNECT'
 uses-permission: name='android.permission.MODIFY_AUDIO_SETTINGS'
@@ -10,10 +10,11 @@ uses-permission: name='android.permission.WAKE_LOCK'
 uses-permission: name='android.permission.POST_NOTIFICATIONS'
 uses-permission: name='com.astrako.sfzplayer.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'
 launchable-activity: name='com.astrako.sfzplayer.MainActivity'  label='SFZ Player' icon=''
+locales: '--_--' 'es'
 native-code: 'arm64-v8a' 'armeabi-v7a' 'x86_64'
 
 File size:
-14317189 bytes
+14050109 bytes
 
 SHA-256:
-271bb82f74e3cd1d36626723ee2bf2bc5df2ea62280af8b7f1afb0cef00916b7  sfz-player-1.9.2.apk
+72f5a86613bd408b6a9b19bc8b244a2fd6213f341b285e300b5368e0f471c6bf  sfz-player-1.10.0.apk

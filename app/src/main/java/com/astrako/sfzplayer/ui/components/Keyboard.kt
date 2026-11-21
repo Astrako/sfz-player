@@ -66,6 +66,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -138,7 +139,9 @@ fun KeyboardDock(
     onZoomChange: (Float) -> Unit = {},
     latch: Boolean = false,
     onLatchChange: (Boolean) -> Unit = {},
-    chordLabel: String? = null
+    chordLabel: String? = null,
+    keyLabel: String? = null,
+    progressionLabel: String? = null
 ) {
     val accent = MaterialTheme.colorScheme.primary
     val density = LocalDensity.current
@@ -358,7 +361,7 @@ fun KeyboardDock(
                         )
                 )
             }
-            ChordBar(chordLabel)
+            ChordBar(chordLabel, keyLabel, progressionLabel)
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -420,31 +423,66 @@ fun KeyboardDock(
 }
 
 @Composable
-private fun ChordBar(chordLabel: String?) {
-    Row(
+private fun ChordBar(
+    chordLabel: String?,
+    keyLabel: String?,
+    progressionLabel: String?
+) {
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .height(24.dp)
-            .padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(horizontal = 16.dp, vertical = 2.dp)
     ) {
-        Text(
-            text = stringResource(R.string.chord_label),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(Modifier.width(8.dp))
-        Text(
-            text = chordLabel ?: "—",
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.testTag("chord_value"),
-            color = if (chordLabel != null) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(22.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = stringResource(R.string.chord_label),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = chordLabel ?: "—",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.testTag("chord_value"),
+                color = if (chordLabel != null) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                }
+            )
+            Spacer(Modifier.weight(1f))
+            if (keyLabel != null) {
+                Text(
+                    text = stringResource(R.string.key_label),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = keyLabel,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.testTag("key_value")
+                )
             }
-        )
+        }
+        if (!progressionLabel.isNullOrBlank()) {
+            Text(
+                text = progressionLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.testTag("progression_value")
+            )
+        }
     }
 }
 

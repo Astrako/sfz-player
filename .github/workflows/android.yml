@@ -39,6 +39,20 @@ jobs:
             -lm -o /tmp/sfz-player-native-tests
           /tmp/sfz-player-native-tests
 
+      - name: Native audio golden test
+        run: |
+          gcc -std=c11 -O2 -Iapp/src/main/cpp \
+            -c app/src/main/cpp/third_party/stb_vorbis.c \
+            -o /tmp/sfz-player-stb-golden.o
+          g++ -std=c++20 -O2 -Iapp/src/main/cpp \
+            tests/audio_golden_test.cpp \
+            app/src/main/cpp/sf2.cpp \
+            app/src/main/cpp/sample.cpp \
+            app/src/main/cpp/path_utils.cpp \
+            app/src/main/cpp/voice.cpp \
+            /tmp/sfz-player-stb-golden.o -lm -o /tmp/sfz-player-audio-golden
+          /tmp/sfz-player-audio-golden
+
       - name: Native DSP benchmark
         run: |
           gcc -std=c11 -O3 -Iapp/src/main/cpp \
@@ -76,6 +90,23 @@ jobs:
             app/src/main/cpp/path_utils.cpp \
             -o /tmp/sfz-player-fuzz
           ASAN_OPTIONS=detect_leaks=0 /tmp/sfz-player-fuzz \
+            -runs=500 -max_len=4096
+
+      - name: SF2 parser fuzzing
+        run: |
+          clang -std=c11 -g -O1 -fsanitize=address \
+            -Iapp/src/main/cpp \
+            -c app/src/main/cpp/third_party/stb_vorbis.c \
+            -o /tmp/sfz-player-stb-fuzz.o
+          clang++ -std=c++20 -g -O1 -fsanitize=fuzzer,address \
+            -Iapp/src/main/cpp \
+            tests/fuzz_sf2.cpp \
+            app/src/main/cpp/sf2.cpp \
+            app/src/main/cpp/sample.cpp \
+            app/src/main/cpp/path_utils.cpp \
+            /tmp/sfz-player-stb-fuzz.o \
+            -o /tmp/sfz-player-sf2-fuzz
+          ASAN_OPTIONS=detect_leaks=0 /tmp/sfz-player-sf2-fuzz \
             -runs=500 -max_len=4096
 
       - uses: gradle/actions/setup-gradle@v4

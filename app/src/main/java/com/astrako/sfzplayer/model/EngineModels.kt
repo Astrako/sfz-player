@@ -46,6 +46,8 @@ data class InstrumentLoadResult(
     val maxAttackRegionsPerNote: Int = 0,
     val maxReleaseRegionsPerNote: Int = 0,
     val loadMs: Long = 0L,
+    val mappedBytes: Long = 0L,
+    val ownedBytes: Long = 0L,
     val opcodes: List<String> = emptyList(),
     val unsupportedOpcodes: List<String> = emptyList()
 )
@@ -79,6 +81,8 @@ data class CurrentInstrument(
     val maxAttackRegionsPerNote: Int = 0,
     val maxReleaseRegionsPerNote: Int = 0,
     val loadMs: Long = 0L,
+    val mappedBytes: Long = 0L,
+    val ownedBytes: Long = 0L,
     val usedOpcodes: List<String> = emptyList(),
     val unsupportedOpcodes: List<String> = emptyList(),
     val loadedAt: Long = 0L

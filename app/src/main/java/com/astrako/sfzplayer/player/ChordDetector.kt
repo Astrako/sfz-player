@@ -1,5 +1,18 @@
 package com.astrako.sfzplayer.player
 
+internal data class DetectedChord(
+    val root: Int,
+    val quality: String,
+    val bass: Int,
+    val pitchClasses: Set<Int>
+) {
+    val label: String
+        get() {
+            val base = "${ChordDetector.noteName(root)}$quality"
+            return if (bass == root) base else "$base/${ChordDetector.noteName(bass)}"
+        }
+}
+
 /**
  * Lightweight exact pitch-class chord recognizer. It reports English note
  * names, common triads/sevenths and slash-chord inversions.
@@ -35,10 +48,11 @@ internal object ChordDetector {
         Pattern(setOf(0, 2, 4, 7, 9), "6/9")
     )
 
-    fun display(notes: Collection<Int>): String? {
+    fun noteName(pitchClass: Int): String = noteNames[pitchClass.mod(12)]
+
+    fun detect(notes: Collection<Int>): DetectedChord? {
         val pitches = notes.filter { it in 0..127 }.distinct()
-        if (pitches.isEmpty()) return null
-        if (pitches.size == 1) return noteNames[pitches.first() % 12]
+        if (pitches.size < 2) return null
         val pitchClasses = pitches.map { it % 12 }.toSet()
         val bass = pitches.minOrNull()!! % 12
         val candidates = mutableListOf<Pair<Int, Pattern>>()
@@ -54,16 +68,20 @@ internal object ChordDetector {
                     .thenBy { if (it.first == bass) 0 else 1 }
                     .thenBy { it.first }
             )
-            .firstOrNull()
-        if (match == null) {
-            return pitches.sorted().joinToString(" ") { noteNames[it % 12] }
-        }
-        val root = match.first
-        val quality = match.second.quality
-        return if (root == bass) {
-            "${noteNames[root]}$quality"
-        } else {
-            "${noteNames[root]}$quality/${noteNames[bass]}"
-        }
+            .firstOrNull() ?: return null
+        return DetectedChord(
+            root = match.first,
+            quality = match.second.quality,
+            bass = bass,
+            pitchClasses = pitchClasses
+        )
+    }
+
+    fun display(notes: Collection<Int>): String? {
+        val pitches = notes.filter { it in 0..127 }.distinct()
+        if (pitches.isEmpty()) return null
+        if (pitches.size == 1) return noteNames[pitches.first() % 12]
+        return detect(pitches)?.label
+            ?: pitches.sorted().joinToString(" ") { noteNames[it % 12] }
     }
 }

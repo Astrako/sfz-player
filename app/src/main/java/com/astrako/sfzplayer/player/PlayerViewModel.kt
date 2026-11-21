@@ -34,8 +34,6 @@ import com.astrako.sfzplayer.model.MidiTarget
 import com.astrako.sfzplayer.model.Sf2Preset
 import com.astrako.sfzplayer.preset.Preset
 import com.astrako.sfzplayer.recording.MidiRecorder
-import com.astrako.sfzplayer.recording.MidiFileParser
-import com.astrako.sfzplayer.recording.MidiPlaybackEvent
 import com.astrako.sfzplayer.recording.RecordingFile
 import com.astrako.sfzplayer.recording.RecordingStore
 import com.astrako.sfzplayer.settings.CustomThemeColors
@@ -102,14 +100,6 @@ private data class ArpHeldNote(
     val note: Int,
     val velocity: Int,
     val channel: Int
-)
-
-data class MidiPlaybackState(
-    val active: Boolean = false,
-    val recordingKey: String? = null,
-    val name: String = "",
-    val elapsedMs: Long = 0L,
-    val durationMs: Long = 0L
 )
 
 class PlayerViewModel(application: Application) : AndroidViewModel(application) {
@@ -186,8 +176,22 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         MetronomeController(viewModelScope, container.settings, engine)
     val metronome: StateFlow<MetronomeUiState> = metronomeController.state
 
-    private val _midiPlayback = MutableStateFlow(MidiPlaybackState())
-    val midiPlayback: StateFlow<MidiPlaybackState> = _midiPlayback.asStateFlow()
+    private val _sustain = MutableStateFlow(false)
+    val sustain: StateFlow<Boolean> = _sustain.asStateFlow()
+
+    private val midiPlaybackController = MidiPlaybackController(
+        scope = viewModelScope,
+        context = context,
+        engine = engine,
+        recordingStore = recordingStore,
+        messages = { messageChannel.trySend(it) },
+        canPlay = { _currentInstrument.value != null },
+        engineRunning = { _engineStatus.value.running },
+        setActiveNote = { note, active -> setMidiActiveNote(note, active) },
+        clearActiveNotes = { clearMidiActiveNotes() },
+        setSustain = { _sustain.value = it }
+    )
+    val midiPlayback: StateFlow<MidiPlaybackState> = midiPlaybackController.state
 
     private val recorderController = RecorderController(
         scope = viewModelScope,
@@ -200,9 +204,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         metronome = metronomeController,
         engineReady = { _engineStatus.value.running && engine.available },
         messages = { messageChannel.trySend(it) },
-        onBeforeDelete = { recording ->
-            if (_midiPlayback.value.recordingKey == recording.key) stopMidiPlayback()
-        }
+        onBeforeDelete = { recording -> midiPlaybackController.stopIfPlaying(recording.key) }
     )
     val recorder: StateFlow<RecorderUiState> = recorderController.recorder
     val recordings: StateFlow<List<RecordingFile>> = recorderController.recordings
@@ -213,9 +215,6 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private val _baseEffects = MutableStateFlow(_effects.value)
     val baseEffects: StateFlow<EffectsState> = _baseEffects.asStateFlow()
 
-    private val _sustain = MutableStateFlow(false)
-    val sustain: StateFlow<Boolean> = _sustain.asStateFlow()
-
     private val _keyboardVisible = MutableStateFlow(true)
     val keyboardVisible: StateFlow<Boolean> = _keyboardVisible.asStateFlow()
 
@@ -224,7 +223,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _currentChord = MutableStateFlow<String?>(null)
     val currentChord: StateFlow<String?> = _currentChord.asStateFlow()
+    private val _currentKey = MutableStateFlow<String?>(null)
+    val currentKey: StateFlow<String?> = _currentKey.asStateFlow()
+    private val _chordProgression = MutableStateFlow<List<String>>(emptyList())
+    val chordProgression: StateFlow<List<String>> = _chordProgression.asStateFlow()
     private val chordInputCounts = mutableMapOf<Int, Int>()
+    private val progressionChords = mutableListOf<DetectedChord>()
+    private var gestureChord: DetectedChord? = null
 
     private var loadJob: Job? = null
     private var importJob: Job? = null
@@ -236,11 +241,6 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private var arpJob: Job? = null
     private var arpNote: ArpHeldNote? = null
     private val arpRandom = Random(System.nanoTime())
-    private var midiPlaybackJob: Job? = null
-    private var midiPlaybackTicker: Job? = null
-    private var playbackGeneration = 0
-    private val playbackNotes = mutableSetOf<Int>()
-    private val playbackSustainChannels = mutableSetOf<Int>()
     private var lastAudioRouteId: Int? = null
     private var lastAudioRouteKnown = false
     private var applyingInstrumentProfile = false
@@ -586,6 +586,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 maxAttackRegionsPerNote = result.maxAttackRegionsPerNote,
                 maxReleaseRegionsPerNote = result.maxReleaseRegionsPerNote,
                 loadMs = result.loadMs,
+                mappedBytes = result.mappedBytes,
+                ownedBytes = result.ownedBytes,
                 usedOpcodes = result.opcodes,
                 unsupportedOpcodes = result.unsupportedOpcodes,
                 loadedAt = System.currentTimeMillis()
@@ -1040,86 +1042,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     // ------------------------------------------------------ playback
 
-    fun playMidiRecording(recording: RecordingFile) {
-        if (recording.audio) return
-        android.util.Log.i("SfzPlayer", "MIDI playback requested: ${recording.name}")
-        if (_currentInstrument.value == null) {
-            messageChannel.trySend(context.getString(R.string.midi_playback_no_instrument))
-            return
-        }
-        if (!_engineStatus.value.running) {
-            messageChannel.trySend(context.getString(R.string.perform_no_audio))
-            return
-        }
-        stopMidiPlayback()
-        val generation = ++playbackGeneration
-        midiPlaybackJob = viewModelScope.launch {
-            val bytes = withContext(Dispatchers.IO) { recordingStore.readBytes(recording) }
-            if (bytes == null) {
-                android.util.Log.e("SfzPlayer", "MIDI playback: could not read ${recording.name}")
-                messageChannel.trySend(context.getString(R.string.midi_playback_failed))
-                return@launch
-            }
-            val sequence = try {
-                withContext(Dispatchers.Default) { MidiFileParser.parse(bytes) }
-            } catch (t: Throwable) {
-                android.util.Log.e("SfzPlayer", "MIDI parse failed", t)
-                null
-            }
-            if (sequence == null) {
-                android.util.Log.e("SfzPlayer", "MIDI playback: parse returned null (${bytes.size} bytes)")
-                messageChannel.trySend(context.getString(R.string.midi_playback_failed))
-                return@launch
-            }
-            android.util.Log.i(
-                "SfzPlayer",
-                "MIDI playback: ${sequence.events.size} events, ${sequence.durationMs} ms"
-            )
-            val startedAt = SystemClock.elapsedRealtime()
-            _midiPlayback.value = MidiPlaybackState(
-                active = true,
-                recordingKey = recording.key,
-                name = recording.displayName,
-                elapsedMs = 0L,
-                durationMs = sequence.durationMs
-            )
-            midiPlaybackTicker = launch {
-                while (isActive) {
-                    delay(100)
-                    val elapsed = (SystemClock.elapsedRealtime() - startedAt)
-                        .coerceIn(0L, sequence.durationMs)
-                    _midiPlayback.update { it.copy(elapsedMs = elapsed) }
-                }
-            }
-            try {
-                for (event in sequence.events) {
-                    val remaining = startedAt + event.timeMs - SystemClock.elapsedRealtime()
-                    if (remaining > 0L) delay(remaining)
-                    if (generation != playbackGeneration) break
-                    dispatchPlaybackEvent(event)
-                }
-                delay(120)
-            } finally {
-                midiPlaybackTicker?.cancel()
-                midiPlaybackTicker = null
-                if (generation == playbackGeneration) {
-                    releasePlaybackNotes()
-                    _midiPlayback.value = MidiPlaybackState()
-                    midiPlaybackJob = null
-                }
-            }
-        }
-    }
+    fun playMidiRecording(recording: RecordingFile) =
+        midiPlaybackController.play(recording)
 
-    fun stopMidiPlayback() {
-        playbackGeneration++
-        midiPlaybackJob?.cancel()
-        midiPlaybackJob = null
-        midiPlaybackTicker?.cancel()
-        midiPlaybackTicker = null
-        releasePlaybackNotes()
-        _midiPlayback.value = MidiPlaybackState()
-    }
+    fun stopMidiPlayback() = midiPlaybackController.stop()
 
     fun openAudioRecording(recording: RecordingFile) {
         if (!recording.audio) return
@@ -1159,64 +1085,6 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             messageChannel.trySend(context.getString(R.string.recorder_share_failed))
         }
     }
-
-    private fun dispatchPlaybackEvent(event: MidiPlaybackEvent) {
-        val channel = event.status and 0x0f
-        when (event.status and 0xf0) {
-            0x90 -> {
-                if (event.data2 == 0) {
-                    engine.noteOff(event.data1, channel)
-                    playbackNotes.remove(channel * 128 + event.data1)
-                    setMidiActiveNote(event.data1, false)
-                } else {
-                    engine.noteOn(event.data1, event.data2, channel)
-                    playbackNotes.add(channel * 128 + event.data1)
-                    setMidiActiveNote(event.data1, true)
-                }
-            }
-            0x80 -> {
-                engine.noteOff(event.data1, channel)
-                playbackNotes.remove(channel * 128 + event.data1)
-                setMidiActiveNote(event.data1, false)
-            }
-            0xB0 -> {
-                engine.controlChange(channel, event.data1, event.data2)
-                if (event.data1 == 120 || event.data1 == 123) {
-                    playbackNotes.removeAll { (it / 128) == channel }
-                    clearMidiActiveNotes()
-                }
-                if (event.data1 == 64) {
-                    if (event.data2 >= 64) {
-                        playbackSustainChannels.add(channel)
-                    } else {
-                        playbackSustainChannels.remove(channel)
-                    }
-                    _sustain.value = event.data2 >= 64
-                }
-            }
-            0xE0 -> {
-                engine.pitchBend(channel, event.data1 or (event.data2 shl 7))
-            }
-        }
-    }
-
-    private fun releasePlaybackNotes() {
-        for (key in playbackNotes) {
-            val channel = key / 128
-            val note = key % 128
-            engine.noteOff(note, channel)
-            setMidiActiveNote(note, false)
-        }
-        playbackNotes.clear()
-        for (channel in playbackSustainChannels) {
-            engine.controlChange(channel, 64, 0)
-        }
-        if (playbackSustainChannels.isNotEmpty()) {
-            playbackSustainChannels.clear()
-            _sustain.value = false
-        }
-    }
-
 
     fun loadPreset(preset: Preset) {
         rememberEffectsForUndo("preset:${preset.id}")
@@ -1428,12 +1296,43 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun refreshChord() {
         val notes = if (settings.value.arpEnabled) arpHeld.keys else chordInputCounts.keys
-        _currentChord.value = ChordDetector.display(notes)
+        val detected = ChordDetector.detect(notes)
+        _currentChord.value = detected?.label ?: ChordDetector.display(notes)
+        if (notes.isEmpty()) {
+            // Commit the largest chord seen during the gesture. Releasing a
+            // four-note chord one finger at a time must not append its
+            // two-note leftovers as separate progression entries.
+            gestureChord?.let { chord ->
+                progressionChords += chord
+                while (progressionChords.size > 8) progressionChords.removeAt(0)
+            }
+            gestureChord = null
+        } else if (detected != null) {
+            val current = gestureChord
+            if (current == null ||
+                detected.pitchClasses.size >= current.pitchClasses.size
+            ) {
+                gestureChord = detected
+            }
+        }
+        val key = KeyDetector.detect(progressionChords, notes)
+        _currentKey.value = key?.label
+        _chordProgression.value = if (key == null) {
+            emptyList()
+        } else {
+            val active = progressionChords.toMutableList()
+            detected?.let { active += it }
+            active.map { RomanNumerals.of(it, key) }
+        }
     }
 
     private fun clearChordNotes() {
         chordInputCounts.clear()
+        progressionChords.clear()
+        gestureChord = null
         _currentChord.value = null
+        _currentKey.value = null
+        _chordProgression.value = emptyList()
     }
 
     private fun releaseArpNote() {
@@ -1481,30 +1380,43 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 while (isActive && arpHeld.isNotEmpty()) {
                     val notes = arpHeld.values.sortedBy { it.note }
                     if (notes.isEmpty()) break
-                    val pattern = settings.value.arpPattern
+                    val current = settings.value
+                    val patternSize = if (current.arpSteps > 0) {
+                        minOf(notes.size, current.arpSteps)
+                    } else {
+                        notes.size
+                    }
                     val index = Arpeggiator.index(
-                        pattern, step, notes.size
-                    ) { arpRandom.nextInt(notes.size) }
+                        current.arpPattern, step, patternSize
+                    ) { arpRandom.nextInt(patternSize) }
                     val beatMs = 60000.0 /
                         metronomeController.state.value.bpm.coerceAtLeast(30)
-                    val divisor = when (settings.value.arpRate) {
+                    val divisor = when (current.arpRate) {
                         0 -> 1.0
                         1 -> 2.0
                         2 -> 4.0
                         else -> 8.0
                     }
                     val stepMs = (beatMs / divisor).roundToInt().coerceAtLeast(20)
-                    val gateMs = (stepMs * settings.value.arpGate)
-                        .roundToInt()
-                        .coerceIn(5, stepMs - 1)
+                    if (current.arpProbability < 1f &&
+                        arpRandom.nextFloat() > current.arpProbability
+                    ) {
+                        delay(stepMs.toLong())
+                        step++
+                        continue
+                    }
+                    val timing = Arpeggiator.timing(
+                        stepMs, current.arpGate, current.arpSwing, step
+                    )
+                    if (timing.preDelayMs > 0) delay(timing.preDelayMs.toLong())
                     val selected = notes[index]
                     releaseArpNote()
                     arpNote = selected
                     engine.noteOn(selected.note, selected.velocity, selected.channel)
                     midiRecorder.noteOn(selected.note, selected.velocity, selected.channel)
-                    delay(gateMs.toLong())
+                    delay(timing.gateMs.toLong())
                     releaseArpNote()
-                    delay((stepMs - gateMs).coerceAtLeast(1).toLong())
+                    delay(timing.postDelayMs.toLong())
                     step++
                 }
             } finally {
@@ -1883,6 +1795,20 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setArpGate(gate: Float) {
         container.settings.update { it.copy(arpGate = gate.coerceIn(0.05f, 0.95f)) }
+    }
+
+    fun setArpSwing(swing: Float) {
+        container.settings.update { it.copy(arpSwing = swing.coerceIn(0f, 0.75f)) }
+    }
+
+    fun setArpProbability(probability: Float) {
+        container.settings.update {
+            it.copy(arpProbability = probability.coerceIn(0.1f, 1f))
+        }
+    }
+
+    fun setArpSteps(steps: Int) {
+        container.settings.update { it.copy(arpSteps = steps.coerceIn(0, 16)) }
     }
 
     fun setDashboardCards(cards: List<String>) {

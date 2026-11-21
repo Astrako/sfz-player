@@ -40,11 +40,16 @@ class KeyboardDockTest {
                     onToggleVisible = {},
                     onHeightChange = {},
                     chordLabel = chord,
+                    keyLabel = "C major",
+                    progressionLabel = "I  ·  V  ·  vi  ·  IV",
                     modifier = Modifier
                 )
             }
         }
         compose.onNodeWithTag("chord_value").assertTextEquals("Cmaj7")
+        compose.onNodeWithTag("key_value").assertTextEquals("C major")
+        compose.onNodeWithTag("progression_value")
+            .assertTextEquals("I  ·  V  ·  vi  ·  IV")
         compose.runOnUiThread { chord = "C/E" }
         compose.waitForIdle()
         compose.onNodeWithTag("chord_value").assertTextEquals("C/E")
