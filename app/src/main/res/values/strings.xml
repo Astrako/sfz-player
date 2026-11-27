@@ -626,6 +626,8 @@
     <string name="settings_keyboard_note_labels">Note labels</string>
     <string name="settings_keyboard_note_labels_desc">Show note names on the on-screen keys.</string>
     <string name="settings_arp">Arpeggiator</string>
+    <string name="arp_sheet_hint">Change the pattern without leaving the performance.</string>
+    <string name="keyboard_arp">ARP</string>
     <string name="settings_arp_desc">Turn held notes into a rhythmic pattern.</string>
     <string name="settings_arp_enabled">Enable arpeggiator</string>
     <string name="settings_arp_rate">Rate</string>

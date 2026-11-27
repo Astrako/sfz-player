@@ -49,6 +49,7 @@ import com.astrako.sfzplayer.library.InstrumentEntry
 import com.astrako.sfzplayer.model.Fx
 import com.astrako.sfzplayer.player.PlayerViewModel
 import com.astrako.sfzplayer.ui.components.KeyboardDock
+import com.astrako.sfzplayer.ui.components.arpSummary
 import com.astrako.sfzplayer.ui.components.SfzCard
 import com.astrako.sfzplayer.ui.theme.ChorusAccent
 import com.astrako.sfzplayer.ui.theme.CompressorAccent
@@ -70,6 +71,7 @@ fun LiveScreen(
     onExit: () -> Unit,
     onOpenLibrary: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenArp: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val current by viewModel.currentInstrument.collectAsStateWithLifecycle()
@@ -353,6 +355,9 @@ fun LiveScreen(
             onZoomChange = viewModel::setKeyboardZoom,
             latch = settings.keyboardLatch,
             onLatchChange = viewModel::setKeyboardLatch,
+            arpEnabled = settings.arpEnabled,
+            arpSummary = arpSummary(settings),
+            onOpenArp = onOpenArp,
             chordLabel = currentChord,
             keyLabel = currentKey,
             progressionLabel = chordProgression.joinToString("  ·  ")

@@ -62,8 +62,10 @@ import com.astrako.sfzplayer.model.EngineStatus
 import com.astrako.sfzplayer.model.Fx
 import com.astrako.sfzplayer.player.PlayerViewModel
 import com.astrako.sfzplayer.settings.UiMode
+import com.astrako.sfzplayer.ui.components.ArpeggiatorSheet
 import com.astrako.sfzplayer.ui.components.BrandMark
 import com.astrako.sfzplayer.ui.components.ImportProgressDialog
+import com.astrako.sfzplayer.ui.components.arpSummary
 import com.astrako.sfzplayer.ui.components.KeyboardDock
 import com.astrako.sfzplayer.ui.components.StatusChip
 import com.astrako.sfzplayer.ui.screens.EffectsScreen
@@ -106,6 +108,7 @@ fun SfzApp(viewModel: PlayerViewModel) {
 
     var tabName by rememberSaveable { mutableStateOf(MainTab.Perform.name) }
     var overlayName by rememberSaveable { mutableStateOf<String?>(null) }
+    var showArpSheet by rememberSaveable { mutableStateOf(false) }
     val tab = runCatching { MainTab.valueOf(tabName) }.getOrDefault(MainTab.Perform)
     val overlay = overlayName?.let { runCatching { Overlay.valueOf(it) }.getOrNull() }
 
@@ -175,6 +178,7 @@ fun SfzApp(viewModel: PlayerViewModel) {
                         onExit = { viewModel.setUiMode(UiMode.Studio) },
                         onOpenLibrary = ::openLibrary,
                         onOpenSettings = ::openSettings,
+                        onOpenArp = { showArpSheet = true },
                         modifier = Modifier.fillMaxSize()
                     )
                 } else MainShell(
@@ -195,6 +199,9 @@ fun SfzApp(viewModel: PlayerViewModel) {
                     onKeyboardZoom = viewModel::setKeyboardZoom,
                     keyboardLatch = settings.keyboardLatch,
                     onKeyboardLatch = viewModel::setKeyboardLatch,
+                    arpEnabled = settings.arpEnabled,
+                    arpSummary = arpSummary(settings),
+                    onOpenArp = { showArpSheet = true },
                     chordLabel = currentChord,
                     keyLabel = currentKey,
                     progressionLabel = chordProgression.joinToString("  ·  "),
@@ -222,6 +229,21 @@ fun SfzApp(viewModel: PlayerViewModel) {
         state = importState,
         onCancel = viewModel::cancelImport
     )
+
+    if (showArpSheet) {
+        ArpeggiatorSheet(
+            settings = settings,
+            onEnabled = viewModel::setArpEnabled,
+            onRate = viewModel::setArpRate,
+            onPattern = viewModel::setArpPattern,
+            onGate = viewModel::setArpGate,
+            onSwing = viewModel::setArpSwing,
+            onProbability = viewModel::setArpProbability,
+            onSteps = viewModel::setArpSteps,
+            onLatch = viewModel::setKeyboardLatch,
+            onDismiss = { showArpSheet = false }
+        )
+    }
 }
 
 @Composable
@@ -268,6 +290,9 @@ private fun MainShell(
     onKeyboardZoom: (Float) -> Unit,
     keyboardLatch: Boolean,
     onKeyboardLatch: (Boolean) -> Unit,
+    arpEnabled: Boolean,
+    arpSummary: String?,
+    onOpenArp: () -> Unit,
     chordLabel: String?,
     keyLabel: String?,
     progressionLabel: String?,
@@ -338,6 +363,9 @@ private fun MainShell(
                 onZoomChange = onKeyboardZoom,
                 latch = keyboardLatch,
                 onLatchChange = onKeyboardLatch,
+                arpEnabled = arpEnabled,
+                arpSummary = arpSummary,
+                onOpenArp = onOpenArp,
                 chordLabel = chordLabel,
                 keyLabel = keyLabel,
                 progressionLabel = progressionLabel

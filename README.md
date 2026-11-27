@@ -4,14 +4,14 @@ Android sampler for **SFZ** and **SoundFont2 (SF2)** instruments, built with a n
 
 ## Deliverable
 
-- Signed release APK: [`dist/sfz-player-1.11.0.apk`](dist/sfz-player-1.11.0.apk)
-- SHA-256: [`dist/sfz-player-1.11.0.apk.sha256`](dist/sfz-player-1.11.0.apk.sha256)
+- Signed release APK: [`dist/sfz-player-1.11.1.apk`](dist/sfz-player-1.11.1.apk)
+- SHA-256: [`dist/sfz-player-1.11.1.apk.sha256`](dist/sfz-player-1.11.1.apk.sha256)
 - Signature report: [`dist/APK-SIGNATURE.txt`](dist/APK-SIGNATURE.txt)
 - APK metadata: [`dist/APK-INFO.txt`](dist/APK-INFO.txt)
 - Full documentation: [`dist/README.md`](dist/README.md)
 - Performance and profiling: [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md)
 
-Package: `com.astrako.sfzplayer` · version 1.11.0 · minSdk 26 · targetSdk 35.
+Package: `com.astrako.sfzplayer` · version 1.11.1 · minSdk 26 · targetSdk 35.
 
 ## Highlights
 
@@ -44,6 +44,7 @@ Package: `com.astrako.sfzplayer` · version 1.11.0 · minSdk 26 · targetSdk 35.
 - Perfetto capture script and performance guide, Macrobenchmark startup module, emulator CI for instrumented tests and benchmark regression thresholds.
 - MIDI Clock Out with Start/Stop/Continue transport, true-peak and approximate LUFS metering.
 - Library tags with search, per-key TalkBack actions, `EffectsController`/`ThemeController` extraction and a split Settings screen.
+- Persistent **ARP** button on the keyboard with a bottom sheet for enable, rate, pattern, gate, swing, probability, pattern length and latch, shared with the Settings card.
 - Configurable metronome with seven sounds (including a mechanical tick-tock), tap tempo, beats per bar, subdivisions and accent; the metronome auto-enabled by recording count-in stops again when the recording ends.
 - Optional maximum recording duration, accessible knobs/faders with TalkBack actions and haptic feedback.
 - Optional WAV + MIDI recorder with storage-location picker (app storage or any SAF folder), recording browser, sharing and deletion.

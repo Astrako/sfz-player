@@ -623,6 +623,8 @@
     <string name="settings_keyboard_note_labels">Etiquetas de notas</string>
     <string name="settings_keyboard_note_labels_desc">Muestra los nombres de las notas en las teclas.</string>
     <string name="settings_arp">Arpegiador</string>
+    <string name="arp_sheet_hint">Cambia el patrón sin salir de la interpretación.</string>
+    <string name="keyboard_arp">ARP</string>
     <string name="settings_arp_desc">Convierte las notas mantenidas en un patrón rítmico.</string>
     <string name="settings_arp_enabled">Activar arpegiador</string>
     <string name="settings_arp_rate">Velocidad</string>

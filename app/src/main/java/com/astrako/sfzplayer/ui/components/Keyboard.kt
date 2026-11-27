@@ -27,6 +27,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -143,6 +144,9 @@ fun KeyboardDock(
     onZoomChange: (Float) -> Unit = {},
     latch: Boolean = false,
     onLatchChange: (Boolean) -> Unit = {},
+    arpEnabled: Boolean = false,
+    arpSummary: String? = null,
+    onOpenArp: () -> Unit = {},
     chordLabel: String? = null,
     keyLabel: String? = null,
     progressionLabel: String? = null
@@ -301,6 +305,51 @@ fun KeyboardDock(
                 }
             }
             Spacer(Modifier.weight(1f))
+            val arpAccent = MaterialTheme.colorScheme.tertiary
+            Surface(
+                modifier = Modifier
+                    .testTag("arp_button")
+                    .clickable(onClick = onOpenArp),
+                shape = RoundedCornerShape(9.dp),
+                color = if (arpEnabled) arpAccent.copy(alpha = 0.16f) else Color.Transparent,
+                contentColor = if (arpEnabled) arpAccent
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp,
+                    if (arpEnabled) arpAccent.copy(alpha = 0.4f)
+                    else MaterialTheme.colorScheme.outlineVariant
+                )
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Rounded.AutoAwesome,
+                        contentDescription = stringResource(R.string.settings_arp),
+                        tint = if (arpEnabled) arpAccent
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = stringResource(R.string.keyboard_arp),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (arpEnabled) arpAccent
+                        else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (arpEnabled && arpSummary != null && wide) {
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = arpSummary,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = arpAccent,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.width(4.dp))
             Surface(
                 modifier = Modifier
                     .clickable { onLatchChange(!latch) },

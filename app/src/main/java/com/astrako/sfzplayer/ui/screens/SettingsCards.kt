@@ -90,6 +90,7 @@ import com.astrako.sfzplayer.settings.ThemeVariant
 import com.astrako.sfzplayer.settings.UiDensity
 import com.astrako.sfzplayer.settings.UiFontFamily
 import com.astrako.sfzplayer.settings.UiMode
+import com.astrako.sfzplayer.ui.components.ArpeggiatorControls
 import com.astrako.sfzplayer.ui.components.CardHeader
 import com.astrako.sfzplayer.ui.components.ConfirmDialog
 import com.astrako.sfzplayer.ui.components.DotDivider
@@ -982,132 +983,16 @@ internal fun ArpeggiatorCard(
             }
         )
         Spacer(Modifier.height(12.dp))
-        ToggleRow(
-            title = stringResource(R.string.settings_arp_enabled),
-            subtitle = null,
-            checked = settings.arpEnabled,
-            onCheckedChange = onEnabled
-        )
-        Spacer(Modifier.height(10.dp))
-        Text(
-            text = stringResource(R.string.settings_arp_rate),
-            style = MaterialTheme.typography.titleSmall
-        )
-        Spacer(Modifier.height(6.dp))
-        PillSelector(
-            options = listOf("1/4", "1/8", "1/16", "1/32"),
-            selectedIndex = settings.arpRate.coerceIn(0, 3),
-            onSelected = onRate,
-            accent = MaterialTheme.colorScheme.tertiary
-        )
-        Spacer(Modifier.height(10.dp))
-        Text(
-            text = stringResource(R.string.settings_arp_pattern),
-            style = MaterialTheme.typography.titleSmall
-        )
-        Spacer(Modifier.height(6.dp))
-        PillSelector(
-            options = listOf(
-                stringResource(R.string.settings_arp_up),
-                stringResource(R.string.settings_arp_down),
-                stringResource(R.string.settings_arp_updown),
-                stringResource(R.string.settings_arp_random)
-            ),
-            selectedIndex = settings.arpPattern.coerceIn(0, 3),
-            onSelected = onPattern,
-            accent = MaterialTheme.colorScheme.tertiary
-        )
-        Spacer(Modifier.height(10.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = stringResource(R.string.settings_arp_gate),
-                style = MaterialTheme.typography.titleSmall,
-                modifier = Modifier.weight(1f)
-            )
-            StatusChip(
-                text = formatPercent(settings.arpGate),
-                accent = MaterialTheme.colorScheme.tertiary
-            )
-        }
-        Slider(
-            value = settings.arpGate,
-            onValueChange = onGate,
-            valueRange = 0.05f..0.95f,
-            colors = SliderDefaults.colors(
-                thumbColor = MaterialTheme.colorScheme.tertiary,
-                activeTrackColor = MaterialTheme.colorScheme.tertiary
-            )
-        )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = stringResource(R.string.settings_arp_swing),
-                style = MaterialTheme.typography.titleSmall,
-                modifier = Modifier.weight(1f)
-            )
-            StatusChip(
-                text = formatPercent(settings.arpSwing / 0.75f),
-                accent = MaterialTheme.colorScheme.tertiary
-            )
-        }
-        Slider(
-            value = settings.arpSwing,
-            onValueChange = onSwing,
-            valueRange = 0f..0.75f,
-            colors = SliderDefaults.colors(
-                thumbColor = MaterialTheme.colorScheme.tertiary,
-                activeTrackColor = MaterialTheme.colorScheme.tertiary
-            )
-        )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = stringResource(R.string.settings_arp_probability),
-                style = MaterialTheme.typography.titleSmall,
-                modifier = Modifier.weight(1f)
-            )
-            StatusChip(
-                text = formatPercent(settings.arpProbability),
-                accent = MaterialTheme.colorScheme.tertiary
-            )
-        }
-        Slider(
-            value = settings.arpProbability,
-            onValueChange = onProbability,
-            valueRange = 0.1f..1f,
-            colors = SliderDefaults.colors(
-                thumbColor = MaterialTheme.colorScheme.tertiary,
-                activeTrackColor = MaterialTheme.colorScheme.tertiary
-            )
-        )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = stringResource(R.string.settings_arp_steps),
-                style = MaterialTheme.typography.titleSmall,
-                modifier = Modifier.weight(1f)
-            )
-            StatusChip(
-                text = if (settings.arpSteps == 0) {
-                    stringResource(R.string.settings_arp_steps_all)
-                } else {
-                    settings.arpSteps.toString()
-                },
-                accent = MaterialTheme.colorScheme.tertiary
-            )
-        }
-        Slider(
-            value = settings.arpSteps.toFloat(),
-            onValueChange = { onSteps(it.roundToInt()) },
-            valueRange = 0f..8f,
-            steps = 7,
-            colors = SliderDefaults.colors(
-                thumbColor = MaterialTheme.colorScheme.tertiary,
-                activeTrackColor = MaterialTheme.colorScheme.tertiary
-            )
-        )
-        ToggleRow(
-            title = stringResource(R.string.settings_arp_latch),
-            subtitle = stringResource(R.string.settings_arp_latch_desc),
-            checked = settings.keyboardLatch,
-            onCheckedChange = onLatch
+        ArpeggiatorControls(
+            settings = settings,
+            onEnabled = onEnabled,
+            onRate = onRate,
+            onPattern = onPattern,
+            onGate = onGate,
+            onSwing = onSwing,
+            onProbability = onProbability,
+            onSteps = onSteps,
+            onLatch = onLatch
         )
     }
 }
