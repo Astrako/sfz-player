@@ -62,7 +62,7 @@ void benchmarkEffects() {
            elapsedSeconds(start, end));
 }
 
-void benchmarkVoices() {
+void benchmarkVoices(bool useFilter) {
     constexpr int kSampleRate = 48000;
     constexpr int kFrames = 512;
     constexpr int kBlocks = 1500;
@@ -87,7 +87,7 @@ void benchmarkVoices() {
     region.loopMode = sfz::LoopMode::Continuous;
     region.loopStart = 0;
     region.loopEnd = sampleFrames - 1;
-    region.cutoffHz = 9000.0f;
+    region.cutoffHz = useFilter ? 9000.0f : 0.0f;
     region.resonanceDb = 2.0f;
     region.gainLinear = 0.12f;
 
@@ -111,12 +111,13 @@ void benchmarkVoices() {
         std::fill(output.begin(), output.end(), 0.0f);
         for (auto& voice : voices) {
             if (!voice.active()) continue;
-            voice.renderAdd(output.data(), kFrames, 0.0f, 1.0f, 0.35f, 0.0f, 0.0f,
+            voice.renderAdd(output.data(), kFrames, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f,
                             0.0f, 1.0f, 0, modState);
         }
     }
     auto end = Clock::now();
-    report("64 voices + filter", static_cast<int64_t>(kFrames) * kBlocks, kBlocks,
+    report(useFilter ? "64 voices + filter" : "64 voices fast path",
+           static_cast<int64_t>(kFrames) * kBlocks, kBlocks,
            elapsedSeconds(start, end));
 }
 
@@ -125,6 +126,7 @@ void benchmarkVoices() {
 int main() {
     sfz::Voice::initializeLfo();
     benchmarkEffects();
-    benchmarkVoices();
+    benchmarkVoices(false);
+    benchmarkVoices(true);
     return 0;
 }

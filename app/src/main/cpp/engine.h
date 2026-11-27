@@ -92,6 +92,7 @@ public:
         slotTranspose_[slot].store(clampi(semitones, -48, 48));
     }
     void resetAudioStats();
+    void trimMemory();
     [[nodiscard]] float loadProgress() const { return loadProgress_.load(std::memory_order_relaxed); }
 
     void noteOn(int note, int velocity, int channel);
@@ -137,7 +138,8 @@ public:
 
     std::string statusJson();
     std::string loadReportJson() const;
-    void copyMeters(float* out) const;
+    // Writes meterL, meterR, truePeakL, truePeakR and LUFS (approximate).
+    void copyMeters(float* out, int count) const;
     void copyWaveform(float* out, int count) const;
     [[nodiscard]] int activeVoiceCount() const { return activeVoices_.load(std::memory_order_relaxed); }
 
@@ -333,6 +335,21 @@ private:
     std::atomic<int> waveformWrite_{0};
     std::atomic<float> meterL_{0.0f};
     std::atomic<float> meterR_{0.0f};
+    std::atomic<float> truePeakL_{0.0f};
+    std::atomic<float> truePeakR_{0.0f};
+    std::atomic<float> lufs_{-70.0f};
+    float meterLastL_ = 0.0f;
+    float meterLastR_ = 0.0f;
+    float k1z1L_ = 0.0f;
+    float k1z2L_ = 0.0f;
+    float k1z1R_ = 0.0f;
+    float k1z2R_ = 0.0f;
+    float k2z1L_ = 0.0f;
+    float k2z2L_ = 0.0f;
+    float k2z1R_ = 0.0f;
+    float k2z2R_ = 0.0f;
+    double loudnessEnergy_ = 0.0;
+    int64_t loudnessFrames_ = 0;
     float dcX1L_ = 0.0f;
     float dcX1R_ = 0.0f;
     float dcY1L_ = 0.0f;

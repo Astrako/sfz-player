@@ -17,7 +17,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLongArray
+import java.util.concurrent.locks.LockSupport
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
@@ -46,6 +48,7 @@ internal class MidiInputController(
     private val context: Context,
     private val settings: SettingsRepository,
     private val engine: NativeEngine,
+    private val bpm: () -> Int,
     private val checkBluetoothPermission: () -> Boolean,
     private val messages: (String) -> Unit,
     private val host: MidiInputHost
@@ -86,6 +89,8 @@ internal class MidiInputController(
 
     private val midiClockTracker = MidiClockTracker()
     private var midiClockPulseCount = 0
+    private val clockOutRunning = AtomicBoolean(false)
+    private var clockOutThread: Thread? = null
     private val midiActiveMask = AtomicLongArray(2)
     private var lastMidiMask0 = 0L
     private var lastMidiMask1 = 0L
@@ -99,8 +104,67 @@ internal class MidiInputController(
         scope.launch {
             midi.connected.collect { ids ->
                 if (ids.isEmpty()) clearMidiActiveNotes()
+                if (ids.isNotEmpty() && settings.settings.value.midiClockOut) {
+                    startClockOut()
+                }
             }
         }
+        if (settings.settings.value.midiClockOut) startClockOut()
+    }
+
+    fun setMidiClockOut(enabled: Boolean) {
+        settings.update { it.copy(midiClockOut = enabled) }
+        if (enabled) startClockOut() else stopClockOut()
+    }
+
+    fun sendMidiStart() {
+        midi.sendToAll(byteArrayOf(0xFA.toByte()))
+    }
+
+    fun sendMidiStop() {
+        midi.sendToAll(byteArrayOf(0xFC.toByte()))
+    }
+
+    fun sendMidiContinue() {
+        midi.sendToAll(byteArrayOf(0xFB.toByte()))
+    }
+
+    private fun startClockOut() {
+        if (clockOutThread?.isAlive == true) return
+        if (!midi.hasSendPorts()) {
+            messages(context.getString(R.string.midi_clock_out_no_port))
+            return
+        }
+        clockOutRunning.set(true)
+        val thread = Thread {
+            midi.sendToAll(byteArrayOf(0xFA.toByte()))
+            var next = System.nanoTime()
+            while (clockOutRunning.get()) {
+                midi.sendToAll(byteArrayOf(0xF8.toByte()))
+                val interval = 60_000_000_000L / bpm().coerceIn(30, 300) / 24
+                next += interval
+                val sleep = next - System.nanoTime()
+                if (sleep > 0) {
+                    LockSupport.parkNanos(sleep)
+                } else {
+                    next = System.nanoTime()
+                }
+            }
+            midi.sendToAll(byteArrayOf(0xFC.toByte()))
+        }
+        thread.name = "sfz-midi-clock-out"
+        thread.isDaemon = true
+        thread.priority = Thread.NORM_PRIORITY
+        clockOutThread = thread
+        thread.start()
+    }
+
+    private fun stopClockOut() {
+        clockOutRunning.set(false)
+        val thread = clockOutThread
+        clockOutThread = null
+        thread?.interrupt()
+        thread?.join(1000)
     }
 
     fun refresh() {
@@ -470,6 +534,7 @@ internal class MidiInputController(
     }
 
     fun close() {
+        stopClockOut()
         midi.close()
     }
 

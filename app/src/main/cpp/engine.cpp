@@ -359,6 +359,16 @@ std::string AudioEngine::start(int sampleRate, int desiredBufferFrames, int maxS
         for (auto& row : noteOnTime_) row.fill(0.0);
         playbackTime_ = 0.0;
         dcX1L_ = dcX1R_ = dcY1L_ = dcY1R_ = 0.0f;
+        meterL_.store(0.0f, std::memory_order_relaxed);
+        meterR_.store(0.0f, std::memory_order_relaxed);
+        truePeakL_.store(0.0f, std::memory_order_relaxed);
+        truePeakR_.store(0.0f, std::memory_order_relaxed);
+        lufs_.store(-70.0f, std::memory_order_relaxed);
+        meterLastL_ = meterLastR_ = 0.0f;
+        k1z1L_ = k1z2L_ = k1z1R_ = k1z2R_ = 0.0f;
+        k2z1L_ = k2z2L_ = k2z1R_ = k2z2R_ = 0.0f;
+        loudnessEnergy_ = 0.0;
+        loudnessFrames_ = 0;
         audioThreadId_.store(0, std::memory_order_relaxed);
         const oboe::Result startResult = stream_->requestStart();
         if (startResult != oboe::Result::OK) {
@@ -728,9 +738,11 @@ void AudioEngine::prewarmSamples(const Instrument& instrument) {
     // Page-faulting the first notes is one of the main causes of crackle on
     // large mapped libraries. Warm the attack of every sample first, then
     // spend the remaining budget on complete samples and loop regions.
-    constexpr size_t kFullPrefetchBudget = 256ull * 1024ull * 1024ull;
+    // Leave more of the library to the low-priority streamer so the load
+    // dialog closes earlier; attacks still get a generous synchronous warmup.
+    constexpr size_t kFullPrefetchBudget = 96ull * 1024ull * 1024ull;
     constexpr size_t kAttackPrefetchBudget = 96ull * 1024ull * 1024ull;
-    constexpr size_t kLoopPrefetchBudget = 64ull * 1024ull * 1024ull;
+    constexpr size_t kLoopPrefetchBudget = 32ull * 1024ull * 1024ull;
     constexpr float kAttackSeconds = 0.35f;
     constexpr float kLoopWarmSeconds = 1.0f;
 
@@ -914,6 +926,29 @@ void AudioEngine::stopBackgroundPrefetch(int slot) {
         stopJob(prefetchJobs_[1]);
     } else {
         stopJob(prefetchJobs_[static_cast<size_t>(slot)]);
+    }
+}
+
+void AudioEngine::trimMemory() {
+    clearSf2Cache();
+    if (activeVoices_.load(std::memory_order_relaxed) > 0 || recorder_.active()) {
+        return;
+    }
+    stopBackgroundPrefetch();
+    std::shared_ptr<Performance> performance;
+    {
+        std::lock_guard<std::mutex> lock(performanceMutex_);
+        performance = performance_;
+    }
+    if (!performance) return;
+    std::unordered_set<const Sample*> seen;
+    for (const auto& instrument : performance->instruments) {
+        if (!instrument) continue;
+        for (const auto& region : instrument->regions) {
+            const Sample* sample = region.sample.get();
+            if (sample == nullptr || !seen.insert(sample).second) continue;
+            sample->dropPages();
+        }
     }
 }
 
@@ -1960,31 +1995,102 @@ void AudioEngine::clearVoices() {
 }
 
 void AudioEngine::updateMeters(const float* stereo, int frames) {
+    // K-weighting coefficients for the ITU-R BS.1770 loudness pre-filter at
+    // 48 kHz. The engine's usual output rate is 48 kHz; the value shown in the
+    // UI is labelled as approximate for other rates.
+    constexpr float kShelfB0 = 1.53512485958697f;
+    constexpr float kShelfB1 = -2.69169618940638f;
+    constexpr float kShelfB2 = 1.19839281085285f;
+    constexpr float kShelfA1 = -1.69065929318241f;
+    constexpr float kShelfA2 = 0.73248077421585f;
+    constexpr float kHighPassB0 = 1.0f;
+    constexpr float kHighPassB1 = -2.0f;
+    constexpr float kHighPassB2 = 1.0f;
+    constexpr float kHighPassA1 = -1.99004745483398f;
+    constexpr float kHighPassA2 = 0.99007225036621f;
+    auto biquad = [](float x, float b0, float b1, float b2, float a1, float a2,
+                     float& z1, float& z2) {
+        const float y = b0 * x + z1;
+        z1 = b1 * x - a1 * y + z2;
+        z2 = b2 * x - a2 * y;
+        return y;
+    };
+
     float peakL = 0.0f;
     float peakR = 0.0f;
+    float trueL = 0.0f;
+    float trueR = 0.0f;
+    float previousL = meterLastL_;
+    float previousR = meterLastR_;
     int write = waveformWrite_.load(std::memory_order_relaxed);
     for (int i = 0; i < frames; ++i) {
         const float l = stereo[i * 2];
         const float r = stereo[i * 2 + 1];
         peakL = std::max(peakL, std::fabs(l));
         peakR = std::max(peakR, std::fabs(r));
+        // 4x linear oversampling gives a cheap true-peak approximation.
+        for (int step = 1; step <= 4; ++step) {
+            const float t = static_cast<float>(step) * 0.25f;
+            trueL = std::max(trueL, std::fabs(previousL + (l - previousL) * t));
+            trueR = std::max(trueR, std::fabs(previousR + (r - previousR) * t));
+        }
+        previousL = l;
+        previousR = r;
+
+        const float shelfL = biquad(l, kShelfB0, kShelfB1, kShelfB2, kShelfA1, kShelfA2,
+                                    k1z1L_, k1z2L_);
+        const float shelfR = biquad(r, kShelfB0, kShelfB1, kShelfB2, kShelfA1, kShelfA2,
+                                    k1z1R_, k1z2R_);
+        const float weightedL =
+            biquad(shelfL, kHighPassB0, kHighPassB1, kHighPassB2, kHighPassA1,
+                   kHighPassA2, k2z1L_, k2z2L_);
+        const float weightedR =
+            biquad(shelfR, kHighPassB0, kHighPassB1, kHighPassB2, kHighPassA1,
+                   kHighPassA2, k2z1R_, k2z2R_);
+        loudnessEnergy_ += static_cast<double>(weightedL) * weightedL +
+                           static_cast<double>(weightedR) * weightedR;
+        ++loudnessFrames_;
+
         if ((i & 7) == 0) {
             const float mono = (l + r) * 0.5f;
             waveform_[write].store(clampf(mono, -1.0f, 1.0f), std::memory_order_relaxed);
             write = (write + 1) % static_cast<int>(waveform_.size());
         }
     }
+    meterLastL_ = previousL;
+    meterLastR_ = previousR;
     waveformWrite_.store(write, std::memory_order_relaxed);
+
     const float prevL = meterL_.load(std::memory_order_relaxed);
     const float prevR = meterR_.load(std::memory_order_relaxed);
     meterL_.store(std::max(peakL, prevL * 0.86f), std::memory_order_relaxed);
     meterR_.store(std::max(peakR, prevR * 0.86f), std::memory_order_relaxed);
+    truePeakL_.store(std::max(trueL, truePeakL_.load(std::memory_order_relaxed) * 0.98f),
+                     std::memory_order_relaxed);
+    truePeakR_.store(std::max(trueR, truePeakR_.load(std::memory_order_relaxed) * 0.98f),
+                     std::memory_order_relaxed);
+
+    const int rate = sampleRate_.load(std::memory_order_relaxed);
+    const int64_t window = std::max<int64_t>(1, static_cast<int64_t>(rate) * 2 / 5);
+    if (loudnessFrames_ >= window) {
+        const double mean = loudnessEnergy_ / static_cast<double>(loudnessFrames_);
+        const float value = mean > 1.0e-12
+                                ? clampf(static_cast<float>(10.0 * std::log10(mean) - 0.691),
+                                         -70.0f, 0.0f)
+                                : -70.0f;
+        lufs_.store(value, std::memory_order_relaxed);
+        loudnessEnergy_ = 0.0;
+        loudnessFrames_ = 0;
+    }
 }
 
-void AudioEngine::copyMeters(float* out) const {
-    if (out == nullptr) return;
-    out[0] = meterL_.load(std::memory_order_relaxed);
-    out[1] = meterR_.load(std::memory_order_relaxed);
+void AudioEngine::copyMeters(float* out, int count) const {
+    if (out == nullptr || count <= 0) return;
+    if (count > 0) out[0] = meterL_.load(std::memory_order_relaxed);
+    if (count > 1) out[1] = meterR_.load(std::memory_order_relaxed);
+    if (count > 2) out[2] = truePeakL_.load(std::memory_order_relaxed);
+    if (count > 3) out[3] = truePeakR_.load(std::memory_order_relaxed);
+    if (count > 4) out[4] = lufs_.load(std::memory_order_relaxed);
 }
 
 void AudioEngine::copyWaveform(float* out, int count) const {

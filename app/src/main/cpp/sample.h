@@ -22,6 +22,20 @@ public:
         F64
     };
 
+    enum class StorageKind {
+        Pcm16,
+        Pcm24,
+        Owned,
+        Generic
+    };
+
+    [[nodiscard]] StorageKind storageKind() const {
+        if (pcm24Left_ != nullptr) return StorageKind::Pcm24;
+        if (pcmLeft_ != nullptr) return StorageKind::Pcm16;
+        if (!owned_.empty()) return StorageKind::Owned;
+        return StorageKind::Generic;
+    }
+
     ~Sample();
 
     Sample(const Sample&) = delete;
@@ -75,9 +89,61 @@ public:
         return owned_.empty() ? static_cast<size_t>(frames_) * frameBytes() : 0;
     }
 
+    // Storage-specific readers used by the voice fast path. They assume the
+    // frame is valid and that storageKind() matches the called method.
+    inline void readPcm16FrameUnchecked(int64_t frame, float& outL, float& outR) const {
+        outL = static_cast<float>(pcmLeft_[frame]) / 32768.0f;
+        if (pcmRight_ != nullptr) {
+            int64_t rightFrame = frame;
+            if (pcmRightFrames_ > 0 && rightFrame >= pcmRightFrames_) {
+                rightFrame = pcmRightFrames_ - 1;
+            }
+            if (rightFrame < 0) rightFrame = 0;
+            outR = static_cast<float>(pcmRight_[rightFrame]) / 32768.0f;
+        } else {
+            outR = outL;
+        }
+    }
+
+    inline void readPcm24FrameUnchecked(int64_t frame, float& outL, float& outR) const {
+        const auto read24 = [](const uint8_t* p) {
+            int32_t v = static_cast<int32_t>(p[0]) |
+                        (static_cast<int32_t>(p[1]) << 8) |
+                        (static_cast<int32_t>(p[2]) << 16);
+            if (v & 0x00800000) v |= static_cast<int32_t>(0xFF000000);
+            return static_cast<float>(v) / 8388608.0f;
+        };
+        outL = read24(pcm24Left_ + frame * 3);
+        if (pcm24Right_ != nullptr) {
+            int64_t rightFrame = frame;
+            if (pcm24RightFrames_ > 0 && rightFrame >= pcm24RightFrames_) {
+                rightFrame = pcm24RightFrames_ - 1;
+            }
+            if (rightFrame < 0) rightFrame = 0;
+            outR = read24(pcm24Right_ + rightFrame * 3);
+        } else {
+            outR = outL;
+        }
+    }
+
+    inline void readOwnedFrameUnchecked(int64_t frame, float& outL, float& outR) const {
+        const size_t index = static_cast<size_t>(frame) * static_cast<size_t>(channels_);
+        outL = owned_[index];
+        outR = channels_ > 1 ? owned_[index + 1] : outL;
+    }
+
+    inline void readGenericFrameUnchecked(int64_t frame, float& outL, float& outR) const {
+        readFramePairUnchecked(frame, outL, outR);
+    }
+
     // Prefaults a frame range into the process address space. This must be
     // called from a background/loader thread, never from the audio callback.
     void prefetch(int64_t startFrame = 0, int64_t endFrame = -1) const;
+
+    // Drops clean file-backed pages under memory pressure. The next read will
+    // fault the pages back in from the mapping. Must only be called when the
+    // sample is not being rendered.
+    void dropPages() const;
 
     inline void readFramePairUnchecked(int64_t frame, float& outL, float& outR) const {
         if (pcm24Left_ != nullptr) {

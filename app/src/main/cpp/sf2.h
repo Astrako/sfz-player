@@ -31,4 +31,8 @@ struct Sf2LoadResult {
 // read directly from the font mapping, so no decoded-size limit is needed.
 Sf2LoadResult loadSf2(const std::string& path, int presetIndex);
 
+// Drops parsed-font metadata while active instruments keep their own sample
+// views and mapping owners alive.
+void clearSf2Cache();
+
 } // namespace sfz

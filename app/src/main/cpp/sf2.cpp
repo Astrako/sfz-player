@@ -1029,4 +1029,9 @@ Sf2LoadResult loadSf2(const std::string& path, int presetIndex) {
     return loader->build(presetIndex);
 }
 
+void clearSf2Cache() {
+    std::lock_guard<std::mutex> lock(gFontCacheMutex);
+    gFontCache.clear();
+}
+
 } // namespace sfz

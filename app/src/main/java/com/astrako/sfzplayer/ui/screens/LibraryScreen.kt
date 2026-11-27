@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Label
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
@@ -86,6 +87,7 @@ fun LibraryScreen(
     var query by rememberSaveable { mutableStateOf("") }
     var renameTarget by remember { mutableStateOf<InstrumentEntry?>(null) }
     var deleteTarget by remember { mutableStateOf<InstrumentEntry?>(null) }
+    var tagsTarget by remember { mutableStateOf<InstrumentEntry?>(null) }
 
     renameTarget?.let { entry ->
         NameDialog(
@@ -108,6 +110,17 @@ fun LibraryScreen(
             onDismiss = { deleteTarget = null }
         )
     }
+    tagsTarget?.let { entry ->
+        NameDialog(
+            title = stringResource(R.string.library_tags_title),
+            label = stringResource(R.string.library_tags_label),
+            placeholder = stringResource(R.string.library_tags_placeholder),
+            initialValue = entry.tags.joinToString(", "),
+            confirmLabel = stringResource(R.string.action_save),
+            onConfirm = { viewModel.setInstrumentTags(entry, it) },
+            onDismiss = { tagsTarget = null }
+        )
+    }
 
     val filtered = remember(entries, query, settings.favoriteIds) {
         val matched = if (query.isBlank()) {
@@ -115,7 +128,8 @@ fun LibraryScreen(
         } else {
             entries.filter {
                 it.displayName.contains(query, ignoreCase = true) ||
-                    it.sfzPath.contains(query, ignoreCase = true)
+                    it.sfzPath.contains(query, ignoreCase = true) ||
+                    it.tags.any { tag -> tag.contains(query, ignoreCase = true) }
             }
         }
         matched.sortedWith(
@@ -245,6 +259,7 @@ fun LibraryScreen(
                         onLoad = { onLoadEntry(entry) },
                         onRename = { renameTarget = entry },
                         onDelete = { deleteTarget = entry },
+                        onEditTags = { tagsTarget = entry },
                         onToggleFavorite = { viewModel.toggleFavorite(entry.id) },
                         onToggleSetlist = { viewModel.toggleSetlist(entry.id) }
                     )
@@ -405,6 +420,7 @@ private fun InstrumentRow(
     onLoad: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit,
+    onEditTags: () -> Unit,
     onToggleFavorite: () -> Unit,
     onToggleSetlist: () -> Unit
 ) {
@@ -465,6 +481,16 @@ private fun InstrumentRow(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    if (entry.tags.isNotEmpty()) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = entry.tags.joinToString(" · "),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
                 if (isCurrent) {
                     Spacer(Modifier.width(6.dp))
@@ -506,6 +532,14 @@ private fun InstrumentRow(
                         tint = if (isInSetlist) MaterialTheme.colorScheme.primary
                         else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp)
+                    )
+                }
+                IconButton(onClick = onEditTags, modifier = Modifier.size(32.dp)) {
+                    Icon(
+                        Icons.Rounded.Label,
+                        contentDescription = stringResource(R.string.library_tags_edit),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp)
                     )
                 }
                 IconButton(onClick = onRename, modifier = Modifier.size(32.dp)) {

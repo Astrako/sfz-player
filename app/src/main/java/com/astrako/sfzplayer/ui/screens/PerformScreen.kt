@@ -96,6 +96,7 @@ import com.astrako.sfzplayer.ui.theme.LimiterAccent
 import com.astrako.sfzplayer.ui.theme.LoFiAccent
 import com.astrako.sfzplayer.ui.theme.ReverbAccent
 import com.astrako.sfzplayer.ui.theme.TremoloAccent
+import kotlin.math.log10
 
 @Composable
 fun PerformScreen(
@@ -922,6 +923,36 @@ private fun SignalCard(
                     )
                 }
             }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            val truePeak = maxOf(telemetry.truePeakLeft, telemetry.truePeakRight)
+            Metric(
+                value = if (truePeak > 0f) {
+                    String.format("%.1f dBTP", 20f * log10(truePeak))
+                } else {
+                    "—"
+                },
+                label = stringResource(R.string.label_true_peak),
+                modifier = Modifier.weight(1f)
+            )
+            Metric(
+                value = if (telemetry.running) {
+                    String.format("%.1f LUFS", telemetry.lufs)
+                } else {
+                    "—"
+                },
+                label = stringResource(R.string.label_lufs),
+                modifier = Modifier.weight(1f)
+            )
+            Metric(
+                value = telemetry.activeVoices.toString(),
+                label = stringResource(R.string.label_voices),
+                modifier = Modifier.weight(1f)
+            )
         }
     }
 }

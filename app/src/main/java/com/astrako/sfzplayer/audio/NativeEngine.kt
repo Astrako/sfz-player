@@ -97,6 +97,10 @@ class NativeEngine {
         if (handle != 0L) nativeResetAudioStats(handle)
     }
 
+    fun trimMemory() {
+        if (handle != 0L) nativeTrimMemory(handle)
+    }
+
     fun status(): EngineStatus {
         if (handle == 0L) return EngineStatus(error = "Native engine unavailable")
         return parseStatus(nativeGetStatus(handle))
@@ -385,6 +389,7 @@ class NativeEngine {
     private external fun nativeSetSlotVolume(handle: Long, slot: Int, db: Float)
     private external fun nativeSetSlotTranspose(handle: Long, slot: Int, semitones: Int)
     private external fun nativeResetAudioStats(handle: Long)
+    private external fun nativeTrimMemory(handle: Long)
     private external fun nativeSetEffect(handle: Long, name: String, value: Float)
     private external fun nativeSetMetronomeParam(handle: Long, name: String, value: Float)
     private external fun nativeStartRecording(handle: Long, path: String, format: Int): String

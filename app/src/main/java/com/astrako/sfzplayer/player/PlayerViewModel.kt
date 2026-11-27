@@ -7,7 +7,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
-import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
@@ -28,7 +27,6 @@ import com.astrako.sfzplayer.midi.MidiDeviceDescriptor
 import com.astrako.sfzplayer.model.CurrentInstrument
 import com.astrako.sfzplayer.model.EffectsState
 import com.astrako.sfzplayer.model.EngineStatus
-import com.astrako.sfzplayer.model.Fx
 import com.astrako.sfzplayer.model.InstrumentLoadResult
 import com.astrako.sfzplayer.model.MidiTarget
 import com.astrako.sfzplayer.model.Sf2Preset
@@ -67,6 +65,9 @@ import kotlin.random.Random
 data class Telemetry(
     val meterLeft: Float = 0f,
     val meterRight: Float = 0f,
+    val truePeakLeft: Float = 0f,
+    val truePeakRight: Float = 0f,
+    val lufs: Float = -70f,
     val waveform: FloatArray = FloatArray(WAVEFORM_POINTS),
     val activeVoices: Int = 0,
     val running: Boolean = false
@@ -118,6 +119,29 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private val messageChannel = Channel<String>(Channel.BUFFERED)
     val messages: Flow<String> = messageChannel.receiveAsFlow()
 
+    private val themeController = ThemeController(
+        scope = viewModelScope,
+        context = context,
+        settings = container.settings,
+        themes = container.themes,
+        messages = { messageChannel.trySend(it) }
+    )
+    val savedThemes: StateFlow<List<SavedTheme>> = themeController.savedThemes
+
+    private val effectsController = EffectsController(
+        scope = viewModelScope,
+        context = context,
+        settings = container.settings,
+        presets = container.presets,
+        engine = engine,
+        messages = { messageChannel.trySend(it) },
+        onPersistProfile = { saveCurrentProfileNow() }
+    )
+    val effects: StateFlow<EffectsState> = effectsController.effects
+    val baseEffects: StateFlow<EffectsState> = effectsController.baseEffects
+    val activePresetId: StateFlow<String?> = effectsController.activePresetId
+    val canUndo: StateFlow<Boolean> = effectsController.canUndo
+
     private val _engineStatus = MutableStateFlow(
         EngineStatus(error = if (engine.available) null else "Native audio engine unavailable")
     )
@@ -161,13 +185,6 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     val instruments: StateFlow<List<InstrumentEntry>> = container.instruments.entries
     val presets: StateFlow<List<Preset>> = container.presets.presets
-    val savedThemes: StateFlow<List<SavedTheme>> = container.themes.themes
-
-    private val _effects = MutableStateFlow(container.settings.loadEffects())
-    val effects: StateFlow<EffectsState> = _effects.asStateFlow()
-    private val effectsHistory = EffectsHistory()
-    private val _canUndo = MutableStateFlow(false)
-    val canUndo: StateFlow<Boolean> = _canUndo.asStateFlow()
 
     private val recordingStore = RecordingStore(context)
     private val midiRecorder = MidiRecorder()
@@ -209,12 +226,6 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     val recorder: StateFlow<RecorderUiState> = recorderController.recorder
     val recordings: StateFlow<List<RecordingFile>> = recorderController.recordings
 
-    private val _activePresetId = MutableStateFlow<String?>(null)
-    val activePresetId: StateFlow<String?> = _activePresetId.asStateFlow()
-
-    private val _baseEffects = MutableStateFlow(_effects.value)
-    val baseEffects: StateFlow<EffectsState> = _baseEffects.asStateFlow()
-
     private val _keyboardVisible = MutableStateFlow(true)
     val keyboardVisible: StateFlow<Boolean> = _keyboardVisible.asStateFlow()
 
@@ -233,7 +244,6 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     private var loadJob: Job? = null
     private var importJob: Job? = null
-    private var effectsSaveJob: Job? = null
     private var profileSaveJob: Job? = null
     private var audioJob: Job? = null
     private val arpHeld = mutableMapOf<Int, ArpHeldNote>()
@@ -246,7 +256,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private var applyingInstrumentProfile = false
     private var secondaryLoadJob: Job? = null
 
-    private val meterBuffer = FloatArray(2)
+    private val meterBuffer = FloatArray(5)
     private val waveformA = FloatArray(Telemetry.WAVEFORM_POINTS)
     private val waveformB = FloatArray(Telemetry.WAVEFORM_POINTS)
     private var waveformUseA = true
@@ -336,6 +346,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         context = context,
         settings = container.settings,
         engine = engine,
+        bpm = { metronomeController.state.value.bpm },
         checkBluetoothPermission = { checkBluetoothPermission() },
         messages = { messageChannel.trySend(it) },
         host = midiHost
@@ -420,7 +431,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             midiInput.resetControls()
             _sustain.value = false
             if (status.running) {
-                engine.applyEffects(_effects.value)
+                engine.applyEffects(effects.value)
                 engine.setPolyphony(current.polyphony)
                 engine.setMaxLayersPerNote(current.maxLayersPerNote)
                 engine.setPitchBendRange(current.pitchBendRange.toFloat())
@@ -484,6 +495,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 _telemetry.value = Telemetry(
                     meterLeft = meterBuffer[0],
                     meterRight = meterBuffer[1],
+                    truePeakLeft = meterBuffer[2],
+                    truePeakRight = meterBuffer[3],
+                    lufs = meterBuffer[4],
                     waveform = waveform,
                     activeVoices = _engineStatus.value.activeVoices,
                     running = true
@@ -521,7 +535,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun loadInstrument(entry: InstrumentEntry, presetIndex: Int = -1, slot: Int = 0) {
         val targetSlot = slot.coerceIn(0, 1)
         if (targetSlot == 0) {
-            effectsSaveJob?.cancel()
+            effectsController.cancelPendingSave()
             profileSaveJob?.cancel()
             saveCurrentProfileNow()
             loadJob?.cancel()
@@ -596,8 +610,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 _currentEntry.value = entry
                 _currentInstrument.value = loaded
                 container.settings.setLastInstrument(entry.id)
+                container.instruments.markUsed(entry)
                 applyInstrumentProfile(entry.id)
-                engine.applyEffects(_effects.value)
+                engine.applyEffects(effects.value)
                 engine.setPolyphony(settings.value.polyphony)
                 engine.setMaxLayersPerNote(settings.value.maxLayersPerNote)
                 if (sfzPath.endsWith(".sf2", ignoreCase = true)) {
@@ -645,12 +660,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             val effects = profile.effectsJson.takeIf { it.isNotBlank() }
                 ?.let { runCatching { EffectsState.fromJson(JSONObject(it)) }.getOrNull() }
             if (effects != null) {
-                _effects.value = effects
-                effectsHistory.clear()
-                _canUndo.value = false
-                _baseEffects.value = effects
-                engine.applyEffects(effects)
-                container.settings.saveEffects(effects)
+                effectsController.applyProfile(effects)
             }
             container.settings.update {
                 it.copy(
@@ -676,7 +686,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         container.settings.saveInstrumentProfile(
             id,
             InstrumentProfile(
-                effectsJson = _effects.value.toJson().toString(),
+                effectsJson = effects.value.toJson().toString(),
                 polyphony = current.polyphony,
                 maxLayersPerNote = current.maxLayersPerNote,
                 velocityCurve = current.velocityCurve,
@@ -710,7 +720,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun unloadInstrument() {
-        effectsSaveJob?.cancel()
+        effectsController.cancelPendingSave()
         profileSaveJob?.cancel()
         saveCurrentProfileNow()
         loadJob?.cancel()
@@ -883,130 +893,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     // -------------------------------------------------------------- effects
 
-    fun setEffectParam(key: String, value: Float) {
-        rememberEffectsForUndo(key)
-        val updated = _effects.value.update(key, value)
-        _effects.value = updated
-        if (key == Fx.MasterGain) {
-            engine.setMasterGain(updated.masterGainDb)
-        } else {
-            engine.setEffect(key, updated.float(key))
-        }
-        scheduleEffectsSave(updated)
-    }
+    fun setEffectParam(key: String, value: Float) = effectsController.setParam(key, value)
 
-    private fun rememberEffectsForUndo(key: String) {
-        effectsHistory.record(_effects.value, key, SystemClock.elapsedRealtime())
-        _canUndo.value = effectsHistory.canUndo
-    }
+    fun undoEffects() = effectsController.undo()
 
-    fun undoEffects() {
-        val previous = effectsHistory.undo() ?: return
-        _effects.value = previous
-        engine.applyEffects(previous)
-        container.settings.saveEffects(previous)
-        saveCurrentProfileNow()
-        _canUndo.value = effectsHistory.canUndo
-        messageChannel.trySend(context.getString(R.string.effects_undone))
-    }
+    fun toggleEffect(key: String) = effectsController.toggle(key)
 
-    fun toggleEffect(key: String) {
-        val current = _effects.value
-        setEffectParam(key, if (current.boolean(key)) 0f else 1f)
-    }
-
-    fun resetEffect(group: String) {
-        rememberEffectsForUndo("reset:$group")
-        val d = EffectsState()
-        val e = _effects.value
-        val updated = when (group) {
-            "reverb" -> e.copy(
-                reverbEnabled = d.reverbEnabled,
-                reverbMix = d.reverbMix,
-                reverbSize = d.reverbSize,
-                reverbDamp = d.reverbDamp,
-                reverbWidth = d.reverbWidth,
-                reverbPreDelay = d.reverbPreDelay
-            )
-            "chorus" -> e.copy(
-                chorusEnabled = d.chorusEnabled,
-                chorusMix = d.chorusMix,
-                chorusRate = d.chorusRate,
-                chorusDepth = d.chorusDepth
-            )
-            "delay" -> e.copy(
-                delayEnabled = d.delayEnabled,
-                delayMix = d.delayMix,
-                delayTime = d.delayTime,
-                delayFeedback = d.delayFeedback,
-                delayDamp = d.delayDamp,
-                delayPingPong = d.delayPingPong
-            )
-            "drive" -> e.copy(
-                driveEnabled = d.driveEnabled,
-                driveMix = d.driveMix,
-                driveAmount = d.driveAmount,
-                driveTone = d.driveTone
-            )
-            "lofi" -> e.copy(
-                lofiEnabled = d.lofiEnabled,
-                lofiMix = d.lofiMix,
-                lofiBits = d.lofiBits,
-                lofiRate = d.lofiRate
-            )
-            "filter" -> e.copy(
-                filterEnabled = d.filterEnabled,
-                filterType = d.filterType,
-                filterCutoff = d.filterCutoff,
-                filterResonance = d.filterResonance,
-                filterMix = d.filterMix
-            )
-            "phaser" -> e.copy(
-                phaserEnabled = d.phaserEnabled,
-                phaserMix = d.phaserMix,
-                phaserRate = d.phaserRate,
-                phaserDepth = d.phaserDepth,
-                phaserFeedback = d.phaserFeedback
-            )
-            "tremolo" -> e.copy(
-                tremoloEnabled = d.tremoloEnabled,
-                tremoloRate = d.tremoloRate,
-                tremoloDepth = d.tremoloDepth,
-                tremoloStereo = d.tremoloStereo
-            )
-            "eq" -> e.copy(
-                eqEnabled = d.eqEnabled,
-                eqBands = d.eqBands
-            )
-            "compressor" -> e.copy(
-                compressorEnabled = d.compressorEnabled,
-                compressorThresholdDb = d.compressorThresholdDb,
-                compressorRatio = d.compressorRatio,
-                compressorAttackMs = d.compressorAttackMs,
-                compressorReleaseMs = d.compressorReleaseMs,
-                compressorMakeupDb = d.compressorMakeupDb
-            )
-            "limiter" -> e.copy(
-                limiterEnabled = d.limiterEnabled,
-                limiterCeilingDb = d.limiterCeilingDb,
-                limiterReleaseMs = d.limiterReleaseMs,
-                limiterLookaheadMs = d.limiterLookaheadMs
-            )
-            else -> e
-        }
-        _effects.value = updated
-        engine.applyEffects(updated)
-        scheduleEffectsSave(updated)
-    }
-
-    private fun scheduleEffectsSave(state: EffectsState) {
-        effectsSaveJob?.cancel()
-        effectsSaveJob = viewModelScope.launch {
-            delay(350)
-            container.settings.saveEffects(state)
-            saveCurrentProfileNow()
-        }
-    }
+    fun resetEffect(group: String) = effectsController.reset(group)
 
     // ------------------------------------------------------------ metronome
 
@@ -1086,70 +979,15 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun loadPreset(preset: Preset) {
-        rememberEffectsForUndo("preset:${preset.id}")
-        _effects.value = preset.effects
-        _baseEffects.value = preset.effects
-        _activePresetId.value = preset.id
-        engine.applyEffects(preset.effects)
-        container.settings.saveEffects(preset.effects)
-        messageChannel.trySend(context.getString(R.string.presets_loaded, preset.name))
-    }
+    fun loadPreset(preset: Preset) = effectsController.loadPreset(preset)
 
-    fun savePreset(name: String) {
-        if (name.isBlank()) {
-            messageChannel.trySend(context.getString(R.string.presets_name_required))
-            return
-        }
-        val preset = container.presets.save(name, _effects.value)
-        _activePresetId.value = preset.id
-        _baseEffects.value = preset.effects
-        messageChannel.trySend(context.getString(R.string.presets_saved))
-    }
+    fun savePreset(name: String) = effectsController.savePreset(name)
 
-    fun deletePreset(preset: Preset) {
-        if (preset.factory) {
-            messageChannel.trySend(context.getString(R.string.presets_factory_readonly))
-            return
-        }
-        container.presets.delete(preset)
-        if (_activePresetId.value == preset.id) {
-            _activePresetId.value = null
-            _baseEffects.value = _effects.value
-        }
-        messageChannel.trySend(context.getString(R.string.presets_deleted))
-    }
+    fun deletePreset(preset: Preset) = effectsController.deletePreset(preset)
 
-    fun exportPresets(uri: Uri) {
-        viewModelScope.launch(Dispatchers.IO) {
-            val exported = runCatching {
-                context.contentResolver.openOutputStream(uri)?.use { output ->
-                    output.write(container.presets.exportJson().toByteArray(Charsets.UTF_8))
-                } != null
-            }.getOrDefault(false)
-            messageChannel.trySend(
-                context.getString(
-                    if (exported) R.string.presets_exported
-                    else R.string.presets_export_failed
-                )
-            )
-        }
-    }
+    fun exportPresets(uri: Uri) = effectsController.exportPresets(uri)
 
-    fun importPresets(uri: Uri) {
-        viewModelScope.launch(Dispatchers.IO) {
-            val raw = runCatching {
-                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-            }.getOrNull()
-            val imported = raw?.let { container.presets.importJson(it) } ?: 0
-            messageChannel.trySend(
-                context.getString(
-                    if (imported > 0) R.string.presets_imported
-                    else R.string.presets_import_failed
-                )
-            )
-        }
-    }
+    fun importPresets(uri: Uri) = effectsController.importPresets(uri)
 
     fun exportBackup(uri: Uri) {
         viewModelScope.launch(Dispatchers.IO) {
@@ -1189,10 +1027,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 withContext(Dispatchers.Main) {
                     val restored = container.settings.settings.value
                     val effects = container.settings.loadEffects()
-                    _effects.value = effects
-                    _baseEffects.value = effects
-                    _activePresetId.value = null
-                    engine.applyEffects(effects)
+                    effectsController.replaceForRestore(effects)
                     metronomeController.reset(restored)
                     applyMpePitchBendRanges()
                     startAudioEngine()
@@ -1228,6 +1063,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun setMpePitchBendRange(semitones: Int) = midiInput.setMpePitchBendRange(semitones)
 
     fun setMidiClockSync(enabled: Boolean) = midiInput.setMidiClockSync(enabled)
+
+    fun setMidiClockOut(enabled: Boolean) = midiInput.setMidiClockOut(enabled)
+
+    fun sendMidiStart() = midiInput.sendMidiStart()
+
+    fun sendMidiStop() = midiInput.sendMidiStop()
+
+    fun sendMidiContinue() = midiInput.sendMidiContinue()
 
     private fun applyMpePitchBendRanges() = midiInput.applyMpePitchBendRanges()
 
@@ -1536,6 +1379,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         container.settings.update { it.copy(setlistIds = updated) }
     }
 
+    fun setInstrumentTags(entry: InstrumentEntry, tags: String) {
+        container.instruments.setTags(entry, tags.split(',').map { it.trim() })
+    }
+
     fun setAudioFocus(enabled: Boolean) {
         container.settings.update { it.copy(audioFocus = enabled) }
         if (enabled) {
@@ -1579,6 +1426,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         messageChannel.trySend(context.getString(R.string.settings_stats_reset))
     }
 
+    fun trimMemory() {
+        engine.trimMemory()
+    }
+
     fun exportDiagnostics() {
         viewModelScope.launch(Dispatchers.IO) {
             val result = runCatching {
@@ -1614,7 +1465,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     appendLine(engine.loadReportJson())
                     appendLine()
                     appendLine("Effects:")
-                    appendLine(_effects.value.toJson().toString(2))
+                    appendLine(effects.value.toJson().toString(2))
                     appendLine()
                     appendLine("MIDI mappings:")
                     current.midiMappings.forEach { appendLine("CC ${it.controller} -> ${it.target}") }
@@ -1674,74 +1525,27 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         container.settings.update { it.copy(keepScreenOn = enabled) }
     }
 
-    fun setTheme(mode: com.astrako.sfzplayer.settings.ThemeMode) {
-        container.settings.update { it.copy(theme = mode) }
-    }
+    fun setTheme(mode: com.astrako.sfzplayer.settings.ThemeMode) =
+        themeController.setTheme(mode)
 
-    fun setCustomTheme(colors: com.astrako.sfzplayer.settings.CustomThemeColors) {
-        container.settings.update { it.copy(customTheme = colors) }
-    }
+    fun setCustomTheme(colors: com.astrako.sfzplayer.settings.CustomThemeColors) =
+        themeController.setCustomTheme(colors)
 
-    fun saveCustomTheme(name: String, colors: CustomThemeColors) {
-        val theme = container.themes.save(name, colors)
-        container.settings.update {
-            it.copy(theme = com.astrako.sfzplayer.settings.ThemeMode.Custom, customTheme = theme.colors)
-        }
-        messageChannel.trySend(context.getString(R.string.settings_theme_saved, theme.name))
-    }
+    fun saveCustomTheme(name: String, colors: CustomThemeColors) =
+        themeController.saveCustomTheme(name, colors)
 
-    fun applySavedTheme(theme: SavedTheme) {
-        container.settings.update {
-            it.copy(
-                theme = com.astrako.sfzplayer.settings.ThemeMode.Custom,
-                customTheme = theme.colors
-            )
-        }
-    }
+    fun applySavedTheme(theme: SavedTheme) = themeController.applySavedTheme(theme)
 
-    fun deleteSavedTheme(theme: SavedTheme) {
-        container.themes.delete(theme)
-        messageChannel.trySend(context.getString(R.string.settings_theme_deleted))
-    }
+    fun deleteSavedTheme(theme: SavedTheme) = themeController.deleteSavedTheme(theme)
 
-    fun exportThemes(uri: Uri) {
-        viewModelScope.launch(Dispatchers.IO) {
-            val exported = runCatching {
-                context.contentResolver.openOutputStream(uri)?.use { output ->
-                    output.write(container.themes.exportJson().toByteArray(Charsets.UTF_8))
-                } != null
-            }.getOrDefault(false)
-            messageChannel.trySend(
-                context.getString(
-                    if (exported) R.string.settings_themes_exported
-                    else R.string.settings_themes_export_failed
-                )
-            )
-        }
-    }
+    fun exportThemes(uri: Uri) = themeController.exportThemes(uri)
 
-    fun importThemes(uri: Uri) {
-        viewModelScope.launch(Dispatchers.IO) {
-            val raw = runCatching {
-                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-            }.getOrNull()
-            val imported = raw?.let { container.themes.importJson(it) } ?: 0
-            messageChannel.trySend(
-                context.getString(
-                    if (imported > 0) R.string.settings_themes_imported
-                    else R.string.settings_themes_import_failed
-                )
-            )
-        }
-    }
+    fun importThemes(uri: Uri) = themeController.importThemes(uri)
 
-    fun setThemeVariant(variant: com.astrako.sfzplayer.settings.ThemeVariant) {
-        container.settings.update { it.copy(themeVariant = variant) }
-    }
+    fun setThemeVariant(variant: com.astrako.sfzplayer.settings.ThemeVariant) =
+        themeController.setThemeVariant(variant)
 
-    fun setDynamicColor(enabled: Boolean) {
-        container.settings.update { it.copy(dynamicColor = enabled) }
-    }
+    fun setDynamicColor(enabled: Boolean) = themeController.setDynamicColor(enabled)
 
     fun setUiMode(mode: com.astrako.sfzplayer.settings.UiMode) {
         container.settings.update { it.copy(uiMode = mode) }

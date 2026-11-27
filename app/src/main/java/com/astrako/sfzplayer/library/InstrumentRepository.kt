@@ -26,7 +26,9 @@ data class InstrumentEntry(
     val displayName: String,
     val importedAt: Long,
     val sizeBytes: Long,
-    val isDemo: Boolean = false
+    val isDemo: Boolean = false,
+    val tags: List<String> = emptyList(),
+    val lastUsedAt: Long = 0L
 ) {
     fun folderFile(context: Context): File = File(File(context.filesDir, "instruments"), folder)
     fun sfzFile(context: Context): File = File(folderFile(context), sfzPath)
@@ -279,6 +281,29 @@ class InstrumentRepository(private val context: Context) {
         }
     }
 
+    fun setTags(entry: InstrumentEntry, tags: List<String>) {
+        val normalized = tags
+            .map { it.trim().take(24) }
+            .filter { it.isNotEmpty() }
+            .distinctBy { it.lowercase() }
+            .take(8)
+        synchronized(this) {
+            _entries.value = _entries.value.map {
+                if (it.id == entry.id) it.copy(tags = normalized) else it
+            }
+            persist()
+        }
+    }
+
+    fun markUsed(entry: InstrumentEntry) {
+        synchronized(this) {
+            _entries.value = _entries.value.map {
+                if (it.id == entry.id) it.copy(lastUsedAt = System.currentTimeMillis()) else it
+            }
+            persist()
+        }
+    }
+
     fun delete(entry: InstrumentEntry) {
         synchronized(this) {
             val remaining = _entries.value.filterNot { it.id == entry.id }
@@ -491,7 +516,14 @@ class InstrumentRepository(private val context: Context) {
                     displayName = obj.optString("displayName"),
                     importedAt = obj.optLong("importedAt"),
                     sizeBytes = obj.optLong("sizeBytes"),
-                    isDemo = obj.optBoolean("isDemo", false)
+                    isDemo = obj.optBoolean("isDemo", false),
+                    tags = buildList {
+                        val tags = obj.optJSONArray("tags") ?: return@buildList
+                        for (tagIndex in 0 until tags.length()) {
+                            tags.optString(tagIndex).takeIf { it.isNotBlank() }?.let(::add)
+                        }
+                    },
+                    lastUsedAt = obj.optLong("lastUsedAt", 0L)
                 )
                 if (entry.id.isNotBlank() && File(File(rootDir, entry.folder), entry.sfzPath).exists()) {
                     result.add(entry)
@@ -517,6 +549,8 @@ class InstrumentRepository(private val context: Context) {
                     put("importedAt", entry.importedAt)
                     put("sizeBytes", entry.sizeBytes)
                     put("isDemo", entry.isDemo)
+                    put("tags", JSONArray(entry.tags))
+                    put("lastUsedAt", entry.lastUsedAt)
                 }
             )
         }

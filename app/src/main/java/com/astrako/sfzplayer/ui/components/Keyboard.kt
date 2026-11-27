@@ -65,6 +65,10 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -523,6 +527,8 @@ private fun PianoKeys(
     val currentNoteOff by rememberUpdatedState(onNoteOff)
     val whiteKeys = remember(keys) { keys.filterNot { it.black } }
     val blackKeys = remember(keys) { keys.filter { it.black } }
+    val keyboardDescription = stringResource(R.string.keyboard_accessibility)
+    val playNoteLabel = stringResource(R.string.keyboard_play_note)
 
     fun press(key: PianoKey, position: Offset) {
         val existing = activeNotes[key.note] ?: 0
@@ -553,6 +559,16 @@ private fun PianoKeys(
         modifier = modifier
             .onSizeChanged { keyboardSize = it }
             .testTag("piano_keys")
+            .semantics {
+                contentDescription = keyboardDescription
+                customActions = keys.map { key ->
+                    CustomAccessibilityAction("$playNoteLabel ${noteLabel(key.note)}") {
+                        currentNoteOn(key.note, 100)
+                        currentNoteOff(key.note)
+                        true
+                    }
+                }
+            }
             .pointerInput(keys) {
                 awaitEachGesture {
                     val held = mutableMapOf<PointerId, PianoKey>()

@@ -435,6 +435,124 @@ void Voice::renderAdd(float* interleavedStereo, int frames, float pitchBendSemit
         std::fabs(filterLfoDepthCents_) > 0.0f;
     const bool crossfadeLoop = loopCrossfadeFrames_ > 0 && looping_;
 
+    // Common case: a plain looped/one-shot sample with no filter, LFO,
+    // width, mod-wheel vibrato, crossfade or fade. Keeping this path free of
+    // the per-sample feature branches is significantly cheaper for dense
+    // piano/orchestral arrangements.
+    const bool fastPath = !fadingOut_ && startDelayFrames_ <= 0 && !reverse_ &&
+                          !filterEnabled_ && !ampLfoActive && !filterLfoActive &&
+                          !pitchLfoActive && !crossfadeLoop && !applyWidth &&
+                          clampedMod <= 0.0f;
+    if (fastPath) {
+        const int64_t limit = sample_->frames();
+        auto renderFast = [&](auto&& readFrame) {
+            auto readAt = [&](double position, float& outL, float& outR) {
+                if (position <= 0.0) {
+                    readFrame(0, outL, outR);
+                    return;
+                }
+                if (position >= static_cast<double>(limit - 1)) {
+                    readFrame(limit - 1, outL, outR);
+                    return;
+                }
+                const auto i0 = static_cast<int64_t>(position);
+                const float fraction = static_cast<float>(position - static_cast<double>(i0));
+                float l0, r0, l1, r1;
+                readFrame(i0, l0, r0);
+                readFrame(i0 + 1, l1, r1);
+                outL = l0 + (l1 - l0) * fraction;
+                outR = r0 + (r1 - r0) * fraction;
+            };
+            if (looping_) {
+                const int64_t loopLength = loopEnd_ - loopStart_;
+                for (int i = 0; i < frames; ++i) {
+                    if (!active_) break;
+                    while (position_ >= static_cast<double>(loopEnd_)) {
+                        position_ -= static_cast<double>(loopLength);
+                    }
+                    const float amp = ampEnvelope_.next();
+                    if (!ampEnvelope_.active()) {
+                        active_ = false;
+                        break;
+                    }
+                    float sampleLeft, sampleRight;
+                    readAt(position_, sampleLeft, sampleRight);
+                    declickGain_ = std::min(1.0f, declickGain_ + declickStep_);
+                    const float outGain = amp * voiceGain * declickGain_;
+                    if (stereo) {
+                        interleavedStereo[i * 2] +=
+                            sampleLeft * outGain * balanceL * channelPanL;
+                        interleavedStereo[i * 2 + 1] +=
+                            sampleRight * outGain * balanceR * channelPanR;
+                    } else {
+                        interleavedStereo[i * 2] +=
+                            sampleLeft * outGain * leftGain_ * channelPanL;
+                        interleavedStereo[i * 2 + 1] +=
+                            sampleLeft * outGain * rightGain_ * channelPanR;
+                    }
+                    position_ += increment_;
+                }
+            } else {
+                for (int i = 0; i < frames; ++i) {
+                    if (!active_) break;
+                    if (position_ >= static_cast<double>(endFrame_)) {
+                        active_ = false;
+                        break;
+                    }
+                    const float amp = ampEnvelope_.next();
+                    if (!ampEnvelope_.active()) {
+                        active_ = false;
+                        break;
+                    }
+                    float sampleLeft, sampleRight;
+                    readAt(position_, sampleLeft, sampleRight);
+                    declickGain_ = std::min(1.0f, declickGain_ + declickStep_);
+                    const float outGain = amp * voiceGain * declickGain_;
+                    if (stereo) {
+                        interleavedStereo[i * 2] +=
+                            sampleLeft * outGain * balanceL * channelPanL;
+                        interleavedStereo[i * 2 + 1] +=
+                            sampleRight * outGain * balanceR * channelPanR;
+                    } else {
+                        interleavedStereo[i * 2] +=
+                            sampleLeft * outGain * leftGain_ * channelPanL;
+                        interleavedStereo[i * 2 + 1] +=
+                            sampleLeft * outGain * rightGain_ * channelPanR;
+                    }
+                    position_ += increment_;
+                }
+            }
+        };
+        switch (sample_->storageKind()) {
+            case Sample::StorageKind::Pcm16:
+                renderFast([&](int64_t frame, float& l, float& r) {
+                    sample_->readPcm16FrameUnchecked(frame, l, r);
+                });
+                break;
+            case Sample::StorageKind::Pcm24:
+                renderFast([&](int64_t frame, float& l, float& r) {
+                    sample_->readPcm24FrameUnchecked(frame, l, r);
+                });
+                break;
+            case Sample::StorageKind::Owned:
+                renderFast([&](int64_t frame, float& l, float& r) {
+                    sample_->readOwnedFrameUnchecked(frame, l, r);
+                });
+                break;
+            case Sample::StorageKind::Generic:
+                renderFast([&](int64_t frame, float& l, float& r) {
+                    sample_->readGenericFrameUnchecked(frame, l, r);
+                });
+                break;
+        }
+        if (active_) {
+            storeStreamHint();
+        } else {
+            clearStreamHint();
+        }
+        return;
+    }
+
     for (int i = 0; i < frames; ++i) {
         if (!active_) break;
 

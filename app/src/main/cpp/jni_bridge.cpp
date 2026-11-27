@@ -214,6 +214,11 @@ Java_com_astrako_sfzplayer_audio_NativeEngine_nativeSetSlotTranspose(JNIEnv*, jo
 }
 
 JNIEXPORT void JNICALL
+Java_com_astrako_sfzplayer_audio_NativeEngine_nativeTrimMemory(JNIEnv*, jobject, jlong handle) {
+    if (auto* engine = engineFrom(handle)) engine->trimMemory();
+}
+
+JNIEXPORT void JNICALL
 Java_com_astrako_sfzplayer_audio_NativeEngine_nativeResetAudioStats(JNIEnv*, jobject,
                                                                      jlong handle) {
     if (auto* engine = engineFrom(handle)) engine->resetAudioStats();
@@ -276,9 +281,10 @@ Java_com_astrako_sfzplayer_audio_NativeEngine_nativeGetMeters(JNIEnv* env, jobje
     if (engine == nullptr || out == nullptr) return;
     const jsize length = env->GetArrayLength(out);
     if (length < 2) return;
-    float values[2] = {0.0f, 0.0f};
-    engine->copyMeters(values);
-    env->SetFloatArrayRegion(out, 0, 2, values);
+    float values[5] = {0.0f, 0.0f, 0.0f, 0.0f, -70.0f};
+    const int count = std::min<int>(length, 5);
+    engine->copyMeters(values, count);
+    env->SetFloatArrayRegion(out, 0, count, values);
 }
 
 JNIEXPORT void JNICALL

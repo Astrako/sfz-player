@@ -135,6 +135,7 @@ data class AppSettings(
     val mpeEnabled: Boolean = false,
     val mpePitchBendRange: Int = 48,
     val midiClockSync: Boolean = false,
+    val midiClockOut: Boolean = false,
     val velocityCurve: VelocityCurve = VelocityCurve.Linear,
     val touchVelocity: Boolean = true,
     val polyphony: Int = 64,
@@ -206,6 +207,7 @@ class SettingsRepository(context: Context) {
         mpeEnabled = prefs.getBoolean(KEY_MPE_ENABLED, false),
         mpePitchBendRange = prefs.getInt(KEY_MPE_PITCH_BEND, 48).coerceIn(1, 96),
         midiClockSync = prefs.getBoolean(KEY_MIDI_CLOCK_SYNC, false),
+        midiClockOut = prefs.getBoolean(KEY_MIDI_CLOCK_OUT, false),
         velocityCurve = runCatching {
             VelocityCurve.valueOf(prefs.getString(KEY_VELOCITY_CURVE, VelocityCurve.Linear.name)!!)
         }.getOrDefault(VelocityCurve.Linear),
@@ -307,6 +309,7 @@ class SettingsRepository(context: Context) {
             .putBoolean(KEY_MPE_ENABLED, updated.mpeEnabled)
             .putInt(KEY_MPE_PITCH_BEND, updated.mpePitchBendRange)
             .putBoolean(KEY_MIDI_CLOCK_SYNC, updated.midiClockSync)
+            .putBoolean(KEY_MIDI_CLOCK_OUT, updated.midiClockOut)
             .putString(KEY_VELOCITY_CURVE, updated.velocityCurve.name)
             .putBoolean(KEY_TOUCH_VELOCITY, updated.touchVelocity)
             .putInt(KEY_POLYPHONY, updated.polyphony)
@@ -509,6 +512,7 @@ class SettingsRepository(context: Context) {
         private const val KEY_MPE_ENABLED = "mpe_enabled"
         private const val KEY_MPE_PITCH_BEND = "mpe_pitch_bend"
         private const val KEY_MIDI_CLOCK_SYNC = "midi_clock_sync"
+        private const val KEY_MIDI_CLOCK_OUT = "midi_clock_out"
         private const val KEY_VELOCITY_CURVE = "velocity_curve"
         private const val KEY_TOUCH_VELOCITY = "touch_velocity"
         private const val KEY_POLYPHONY = "polyphony"

@@ -8,6 +8,7 @@
 #endif
 
 #include <cstdint>
+#include <dlfcn.h>
 
 namespace sfz {
 
@@ -46,8 +47,11 @@ inline bool tracingEnabled() {
 }
 
 inline void traceCounter(const char* name, int64_t value) {
-#if SFZ_HAS_ATRACE && defined(__ANDROID_API__) && __ANDROID_API__ >= 29
-    ATrace_setCounter(name, value);
+#if SFZ_HAS_ATRACE
+    using SetCounter = void (*)(const char*, int64_t);
+    static const SetCounter setCounter = reinterpret_cast<SetCounter>(
+        ::dlsym(RTLD_DEFAULT, "ATrace_setCounter"));
+    if (setCounter != nullptr) setCounter(name, value);
 #else
     (void)name;
     (void)value;

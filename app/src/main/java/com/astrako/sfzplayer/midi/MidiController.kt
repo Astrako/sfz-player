@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.midi.MidiDevice
 import android.media.midi.MidiDeviceInfo
 import android.media.midi.MidiDeviceStatus
+import android.media.midi.MidiInputPort
 import android.media.midi.MidiManager
 import android.media.midi.MidiOutputPort
 import android.media.midi.MidiReceiver
@@ -27,7 +28,8 @@ data class MidiDeviceDescriptor(
     val transport: MidiTransport,
     val portName: String?,
     val info: MidiDeviceInfo,
-    val portIndex: Int
+    val portIndex: Int,
+    val inputPortIndex: Int = -1
 )
 
 sealed interface MidiEvent {
@@ -120,6 +122,9 @@ class MidiController(private val context: Context) {
                     MidiDeviceInfo.TYPE_VIRTUAL -> MidiTransport.Virtual
                     else -> MidiTransport.Unknown
                 }
+                val inputPorts = info.ports.withIndex()
+                    .filter { it.value.type == MidiDeviceInfo.PortInfo.TYPE_INPUT }
+                    .map { it.index }
                 var outputIndex = 0
                 for (port in info.ports) {
                     if (port.type != MidiDeviceInfo.PortInfo.TYPE_OUTPUT) continue
@@ -131,7 +136,9 @@ class MidiController(private val context: Context) {
                         transport = transport,
                         portName = portName,
                         info = info,
-                        portIndex = outputIndex
+                        portIndex = outputIndex,
+                        inputPortIndex = inputPorts.getOrNull(outputIndex)
+                            ?: inputPorts.firstOrNull() ?: -1
                     )
                     outputIndex++
                 }
@@ -174,8 +181,14 @@ class MidiController(private val context: Context) {
 
     private fun openPort(descriptor: MidiDeviceDescriptor, device: MidiDevice) {
         var outputPort: MidiOutputPort? = null
+        var inputPort: MidiInputPort? = null
         try {
             outputPort = device.openOutputPort(descriptor.portIndex)
+            if (descriptor.inputPortIndex >= 0) {
+                inputPort = runCatching {
+                    device.openInputPort(descriptor.inputPortIndex)
+                }.getOrNull()
+            }
             if (outputPort == null) {
                 device.close()
                 listener?.onMidiError("No MIDI input on ${descriptor.name}")
@@ -195,11 +208,13 @@ class MidiController(private val context: Context) {
                 info = descriptor.info,
                 device = device,
                 outputPort = outputPort,
+                inputPort = inputPort,
                 receiver = receiver
             )
             _connected.value = _connected.value + descriptor.id
         } catch (t: Throwable) {
             runCatching { outputPort?.close() }
+            runCatching { inputPort?.close() }
             runCatching { device.close() }
             listener?.onMidiError(t.message ?: "Could not open ${descriptor.name}")
         }
@@ -212,7 +227,22 @@ class MidiController(private val context: Context) {
         _connected.value = _connected.value - id
         runCatching { connection.outputPort.disconnect(connection.receiver) }
         runCatching { connection.outputPort.close() }
+        runCatching { connection.inputPort?.close() }
         runCatching { connection.device.close() }
+    }
+
+    fun hasSendPorts(): Boolean = connections.values.any { it.inputPort != null }
+
+    fun sendToAll(bytes: ByteArray): Boolean {
+        var sent = false
+        for (connection in connections.values) {
+            val port = connection.inputPort ?: continue
+            val ok = runCatching {
+                port.onSend(bytes, 0, bytes.size, System.nanoTime())
+            }.isSuccess
+            sent = sent || ok
+        }
+        return sent
     }
 
     fun disconnectAll() {
@@ -232,6 +262,7 @@ class MidiController(private val context: Context) {
         val info: MidiDeviceInfo,
         val device: MidiDevice,
         val outputPort: MidiOutputPort,
+        val inputPort: MidiInputPort?,
         val receiver: MidiReceiver
     )
 }

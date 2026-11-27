@@ -614,6 +614,27 @@ fun MidiScreen(
                     accent = MaterialTheme.colorScheme.primary
                 )
             }
+            Spacer(Modifier.height(10.dp))
+            ToggleRow(
+                title = stringResource(R.string.midi_clock_out),
+                subtitle = stringResource(R.string.midi_clock_out_desc),
+                checked = settings.midiClockOut,
+                onCheckedChange = viewModel::setMidiClockOut
+            )
+            if (settings.midiClockOut) {
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = viewModel::sendMidiStart) {
+                        Text(stringResource(R.string.midi_transport_start))
+                    }
+                    OutlinedButton(onClick = viewModel::sendMidiStop) {
+                        Text(stringResource(R.string.midi_transport_stop))
+                    }
+                    OutlinedButton(onClick = viewModel::sendMidiContinue) {
+                        Text(stringResource(R.string.midi_transport_continue))
+                    }
+                }
+            }
             Spacer(Modifier.height(12.dp))
             Text(
                 text = stringResource(R.string.midi_velocity_curve),

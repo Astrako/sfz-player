@@ -126,6 +126,24 @@ void unmapScratchBuffer(uint8_t* data, size_t bytes) {
 
 thread_local volatile uint8_t g_prefetchSink = 0;
 
+void dropMappedRange(const void* address, size_t bytes) {
+    if (address == nullptr || bytes == 0) return;
+    static const size_t pageSize = [] {
+        const long value = ::sysconf(_SC_PAGESIZE);
+        return value > 0 ? static_cast<size_t>(value) : static_cast<size_t>(4096);
+    }();
+    const std::uintptr_t begin = reinterpret_cast<std::uintptr_t>(address);
+    const std::uintptr_t alignedBegin =
+        begin & ~(static_cast<std::uintptr_t>(pageSize) - 1u);
+    const std::uintptr_t end = begin + bytes;
+    const std::uintptr_t alignedEnd =
+        (end + static_cast<std::uintptr_t>(pageSize) - 1u) &
+        ~(static_cast<std::uintptr_t>(pageSize) - 1u);
+    if (alignedEnd <= alignedBegin) return;
+    ::madvise(reinterpret_cast<void*>(alignedBegin),
+              static_cast<size_t>(alignedEnd - alignedBegin), MADV_DONTNEED);
+}
+
 void prefetchMappedRange(const void* address, size_t bytes) {
     if (address == nullptr || bytes == 0) return;
     static const size_t pageSize = [] {
@@ -195,6 +213,30 @@ Sample::~Sample() {
     if (map_ != nullptr) {
         ::munmap(map_, mapSize_);
         map_ = nullptr;
+    }
+}
+
+void Sample::dropPages() const {
+    if (pcm24Left_ != nullptr) {
+        dropMappedRange(pcm24Left_, static_cast<size_t>(frames_) * 3);
+        if (pcm24Right_ != nullptr) {
+            const int64_t rightFrames =
+                pcm24RightFrames_ > 0 ? pcm24RightFrames_ : frames_;
+            dropMappedRange(pcm24Right_, static_cast<size_t>(rightFrames) * 3);
+        }
+        return;
+    }
+    if (pcmLeft_ != nullptr) {
+        dropMappedRange(pcmLeft_, static_cast<size_t>(frames_) * sizeof(int16_t));
+        if (pcmRight_ != nullptr) {
+            const int64_t rightFrames =
+                pcmRightFrames_ > 0 ? pcmRightFrames_ : frames_;
+            dropMappedRange(pcmRight_, static_cast<size_t>(rightFrames) * sizeof(int16_t));
+        }
+        return;
+    }
+    if (owned_.empty() && map_ != nullptr && mapSize_ > 0) {
+        ::madvise(map_, mapSize_, MADV_DONTNEED);
     }
 }
 

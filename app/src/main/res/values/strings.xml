@@ -44,6 +44,9 @@
     <string name="label_regions">Regions</string>
     <string name="label_samples">Samples</string>
     <string name="label_dropouts">Dropouts</string>
+    <string name="label_true_peak">True peak</string>
+    <string name="label_lufs">Loudness</string>
+    <string name="label_voices">Voices</string>
 
     <!-- Status -->
     <string name="engine_offline">Audio inactive</string>
@@ -265,6 +268,12 @@
     <string name="midi_mpe_range_value">±%1$d semitones</string>
     <string name="midi_clock_sync">MIDI Clock</string>
     <string name="midi_clock_sync_desc">Follow incoming 24-PPQN clock messages and update the metronome tempo.</string>
+    <string name="midi_clock_out">MIDI clock out</string>
+    <string name="midi_clock_out_desc">Send 24-PPQN clock and transport to connected devices with a MIDI input.</string>
+    <string name="midi_clock_out_no_port">Connect a MIDI device with an input port to send clock.</string>
+    <string name="midi_transport_start">Start</string>
+    <string name="midi_transport_stop">Stop</string>
+    <string name="midi_transport_continue">Continue</string>
     <string name="midi_clock_bpm">%1$d BPM</string>
     <string name="midi_monitor">MIDI monitor</string>
     <string name="midi_monitor_desc">Latest incoming channel messages. Realtime clock messages are omitted.</string>
@@ -370,6 +379,10 @@
     <string name="library_demo_error">Could not install the demo instrument.</string>
     <string name="library_search">Search library</string>
     <string name="library_no_results">No instruments match your search.</string>
+    <string name="library_tags_title">Instrument tags</string>
+    <string name="library_tags_label">Tags, separated by commas</string>
+    <string name="library_tags_placeholder">piano, warm, cinematic</string>
+    <string name="library_tags_edit">Edit tags</string>
     <string name="library_demo_badge">Demo</string>
     <plurals name="library_count">
         <item quantity="one">%1$d instrument</item>
@@ -629,6 +642,8 @@
     <string name="settings_arp_latch">Latch</string>
     <string name="settings_arp_latch_desc">Keep notes sounding after releasing the keys; play a new note to start a new chord.</string>
     <string name="keyboard_latch">Latch</string>
+    <string name="keyboard_accessibility">Piano keyboard</string>
+    <string name="keyboard_play_note">Play</string>
     <string name="chord_label">CHORD</string>
     <string name="key_label">KEY</string>
     <string name="live_title">Live</string>
