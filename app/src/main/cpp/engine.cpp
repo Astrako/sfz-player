@@ -842,12 +842,30 @@ void AudioEngine::startBackgroundPrefetch(std::shared_ptr<Instrument> instrument
                 bool followed = false;
                 int followedVoices = 0;
                 size_t checked = 0;
+                const int active = activeVoices_.load(std::memory_order_relaxed);
+                const int windowSeconds = active > 48 ? 1 : 2;
+                std::array<const Sample*, 16> followedSamples{};
+                size_t followedSampleCount = 0;
                 while (checked < voices_.size() && followedVoices < 16) {
                     auto& voice = voices_[voiceCursor++ % voices_.size()];
                     ++checked;
                     if (voice.streamInstrument() != target) continue;
                     const Sample* sample = voice.streamSample();
                     if (sample == nullptr || sample->mappedBytes() == 0) continue;
+                    bool alreadyFollowed = false;
+                    for (size_t i = 0; i < followedSampleCount; ++i) {
+                        if (followedSamples[i] == sample) {
+                            alreadyFollowed = true;
+                            break;
+                        }
+                    }
+                    if (alreadyFollowed) {
+                        ++followedVoices;
+                        continue;
+                    }
+                    if (followedSampleCount < followedSamples.size()) {
+                        followedSamples[followedSampleCount++] = sample;
+                    }
                     const int64_t frames = sample->frames();
                     const int64_t position = voice.streamPosition();
                     if (frames <= 0 || position < 0 || position >= frames) {
@@ -855,8 +873,8 @@ void AudioEngine::startBackgroundPrefetch(std::shared_ptr<Instrument> instrument
                         continue;
                     }
                     const int64_t rate = std::max<int64_t>(1, sample->sampleRate());
-                    const int64_t window = rate * 2;
-                    const int64_t topUp = rate / 2;
+                    const int64_t window = rate * windowSeconds;
+                    const int64_t topUp = rate / (active > 48 ? 4 : 2);
                     const int64_t warmedStart = voice.streamPrefetchStart();
                     const int64_t warmedEnd = voice.streamPrefetchEnd();
                     const bool wrapped = position < warmedStart;
@@ -907,9 +925,11 @@ void AudioEngine::startBackgroundPrefetch(std::shared_ptr<Instrument> instrument
                     }
                 }
 
-                const bool busy = activeVoices_.load(std::memory_order_relaxed) > 0;
-                std::this_thread::sleep_for(std::chrono::milliseconds(
-                    followed ? 40 : (busy ? 80 : 8)));
+                const bool busy = active > 0;
+                const int delayMs = followed
+                                        ? (active > 48 ? 70 : (active > 24 ? 50 : 40))
+                                        : (busy ? 80 : 8);
+                std::this_thread::sleep_for(std::chrono::milliseconds(delayMs));
             }
         });
 }

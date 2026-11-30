@@ -1,5 +1,7 @@
 package com.astrako.sfzplayer.model
 
+import androidx.compose.runtime.Immutable
+
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.roundToInt
@@ -70,6 +72,7 @@ object Fx {
     fun eqBand(index: Int): String = "eqBand$index"
 }
 
+@Immutable
 data class EffectsState(
     val reverbEnabled: Boolean = true,
     val reverbMix: Float = 0.18f,

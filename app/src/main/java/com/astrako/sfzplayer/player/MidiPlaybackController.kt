@@ -1,5 +1,7 @@
 package com.astrako.sfzplayer.player
 
+import androidx.compose.runtime.Immutable
+
 import android.content.Context
 import android.os.SystemClock
 import com.astrako.sfzplayer.R
@@ -20,6 +22,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+@Immutable
 data class MidiPlaybackState(
     val active: Boolean = false,
     val recordingKey: String? = null,

@@ -1,5 +1,7 @@
 package com.astrako.sfzplayer.recording
 
+import androidx.compose.runtime.Immutable
+
 import android.content.Context
 import android.net.Uri
 import android.os.Environment
@@ -12,6 +14,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+@Immutable
 data class RecordingFile(
     val name: String,
     val audio: Boolean,

@@ -435,16 +435,16 @@ void Voice::renderAdd(float* interleavedStereo, int frames, float pitchBendSemit
         std::fabs(filterLfoDepthCents_) > 0.0f;
     const bool crossfadeLoop = loopCrossfadeFrames_ > 0 && looping_;
 
-    // Common case: a plain looped/one-shot sample with no filter, LFO,
-    // width, mod-wheel vibrato, crossfade or fade. Keeping this path free of
-    // the per-sample feature branches is significantly cheaper for dense
-    // piano/orchestral arrangements.
+    // Common case: a plain looped/one-shot sample with no LFOs, width,
+    // mod-wheel vibrato, crossfade or fade. Filtered voices use the same
+    // specialized sample readers and skip every other feature branch.
     const bool fastPath = !fadingOut_ && startDelayFrames_ <= 0 && !reverse_ &&
-                          !filterEnabled_ && !ampLfoActive && !filterLfoActive &&
-                          !pitchLfoActive && !crossfadeLoop && !applyWidth &&
-                          clampedMod <= 0.0f;
+                          !ampLfoActive && !filterLfoActive && !pitchLfoActive &&
+                          !crossfadeLoop && !applyWidth && clampedMod <= 0.0f;
     if (fastPath) {
         const int64_t limit = sample_->frames();
+        const bool ampSustain = ampEnvelope_.sustaining();
+        const bool filterSustain = filterEnabled_ && filterEnvelope_.sustaining();
         auto renderFast = [&](auto&& readFrame) {
             auto readAt = [&](double position, float& outL, float& outR) {
                 if (position <= 0.0) {
@@ -463,6 +463,22 @@ void Voice::renderAdd(float* interleavedStereo, int frames, float pitchBendSemit
                 outL = l0 + (l1 - l0) * fraction;
                 outR = r0 + (r1 - r0) * fraction;
             };
+            auto prepareFilter = [&]() {
+                if (!filterEnabled_) return;
+                if (!filterSustain) filterEnvelope_.next();
+                if (--filterCounter_ <= 0) {
+                    updateFilter(outputSampleRate_);
+                    filterCounter_ = 31;
+                }
+            };
+            auto applyFilter = [&](float& left, float& right) {
+                if (!filterEnabled_) return;
+                if (stereo) {
+                    filterLeft_.processPair(filterRight_, left, right);
+                } else {
+                    left = filterLeft_.process(left);
+                }
+            };
             if (looping_) {
                 const int64_t loopLength = loopEnd_ - loopStart_;
                 for (int i = 0; i < frames; ++i) {
@@ -470,13 +486,17 @@ void Voice::renderAdd(float* interleavedStereo, int frames, float pitchBendSemit
                     while (position_ >= static_cast<double>(loopEnd_)) {
                         position_ -= static_cast<double>(loopLength);
                     }
-                    const float amp = ampEnvelope_.next();
-                    if (!ampEnvelope_.active()) {
+                    const float amp = ampSustain
+                                          ? ampEnvelope_.level()
+                                          : ampEnvelope_.next();
+                    prepareFilter();
+                    if (!ampSustain && !ampEnvelope_.active()) {
                         active_ = false;
                         break;
                     }
                     float sampleLeft, sampleRight;
                     readAt(position_, sampleLeft, sampleRight);
+                    applyFilter(sampleLeft, sampleRight);
                     declickGain_ = std::min(1.0f, declickGain_ + declickStep_);
                     const float outGain = amp * voiceGain * declickGain_;
                     if (stereo) {
@@ -499,13 +519,17 @@ void Voice::renderAdd(float* interleavedStereo, int frames, float pitchBendSemit
                         active_ = false;
                         break;
                     }
-                    const float amp = ampEnvelope_.next();
-                    if (!ampEnvelope_.active()) {
+                    const float amp = ampSustain
+                                          ? ampEnvelope_.level()
+                                          : ampEnvelope_.next();
+                    prepareFilter();
+                    if (!ampSustain && !ampEnvelope_.active()) {
                         active_ = false;
                         break;
                     }
                     float sampleLeft, sampleRight;
                     readAt(position_, sampleLeft, sampleRight);
+                    applyFilter(sampleLeft, sampleRight);
                     declickGain_ = std::min(1.0f, declickGain_ + declickStep_);
                     const float outGain = amp * voiceGain * declickGain_;
                     if (stereo) {
@@ -623,8 +647,11 @@ void Voice::renderAdd(float* interleavedStereo, int frames, float pitchBendSemit
             sampleRight += (altRight - sampleRight) * t;
         }
         if (filterEnabled_) {
-            sampleLeft = filterLeft_.process(sampleLeft);
-            if (stereo) sampleRight = filterRight_.process(sampleRight);
+            if (stereo) {
+                filterLeft_.processPair(filterRight_, sampleLeft, sampleRight);
+            } else {
+                sampleLeft = filterLeft_.process(sampleLeft);
+            }
         }
         if (applyWidth) {
             const float mid = (sampleLeft + sampleRight) * 0.5f;

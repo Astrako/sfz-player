@@ -1,5 +1,7 @@
 package com.astrako.sfzplayer.player
 
+import androidx.compose.runtime.Immutable
+
 import android.content.Context
 import android.net.Uri
 import android.os.SystemClock
@@ -21,6 +23,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
 
+@Immutable
 data class RecorderUiState(
     val active: Boolean = false,
     val audioEnabled: Boolean = true,

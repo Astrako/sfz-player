@@ -5,6 +5,7 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("androidx.baselineprofile")
 }
 
 val keystoreProps = Properties().apply {
@@ -22,8 +23,8 @@ android {
         applicationId = "com.astrako.sfzplayer"
         minSdk = 26
         targetSdk = 35
-        versionCode = 25
-        versionName = "1.11.1"
+        versionCode = 26
+        versionName = "1.12.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true

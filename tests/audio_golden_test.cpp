@@ -198,6 +198,22 @@ int main() {
     }
     assert(peak > 0.05f && peak < 0.8f);
 
+    sfz::Region filtered = region;
+    filtered.cutoffHz = 1800.0f;
+    filtered.resonanceDb = 2.0f;
+    sfz::Voice filteredVoice;
+    filteredVoice.start(&filtered, sample.get(), nullptr, 0, 60, 100, 0, 48000.0,
+                        true, 2, 1.0f, 0, state);
+    std::vector<float> filteredOutput(512 * 2, 0.0f);
+    filteredVoice.renderAdd(filteredOutput.data(), 512, 0.0f, 1.0f, 0.0f, 0.0f,
+                            0.0f, 0.0f, 1.0f, 0, state);
+    float filteredPeak = 0.0f;
+    for (float value : filteredOutput) {
+        assert(std::isfinite(value));
+        filteredPeak = std::max(filteredPeak, std::fabs(value));
+    }
+    assert(filteredPeak > 0.001f && filteredPeak < 0.8f);
+
     std::error_code error;
     std::filesystem::remove(path, error);
     std::cout << "SF2 cache, sample reader and voice golden: ok\n";

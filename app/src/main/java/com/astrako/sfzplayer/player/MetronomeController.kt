@@ -1,5 +1,7 @@
 package com.astrako.sfzplayer.player
 
+import androidx.compose.runtime.Immutable
+
 import android.os.SystemClock
 import com.astrako.sfzplayer.audio.NativeEngine
 import com.astrako.sfzplayer.settings.AppSettings
@@ -13,6 +15,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
+@Immutable
 data class MetronomeUiState(
     val enabled: Boolean = false,
     val bpm: Int = 120,

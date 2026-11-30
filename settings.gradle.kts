@@ -17,3 +17,4 @@ dependencyResolutionManagement {
 rootProject.name = "sfz-player"
 include(":app")
 include(":benchmark")
+include(":baselineprofile")

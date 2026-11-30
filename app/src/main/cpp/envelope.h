@@ -60,6 +60,7 @@ public:
     }
 
     [[nodiscard]] bool released() const { return stage_ == Stage::Release; }
+    [[nodiscard]] bool sustaining() const { return stage_ == Stage::Sustain; }
     [[nodiscard]] float level() const { return level_; }
 
     inline float next() {

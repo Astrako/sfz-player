@@ -1,5 +1,8 @@
 package com.astrako.sfzplayer.model
 
+import androidx.compose.runtime.Immutable
+
+@Immutable
 data class EngineStatus(
     val running: Boolean = false,
     val sampleRate: Int = 0,
@@ -33,6 +36,7 @@ data class LoadWarningReport(
     val loadedAt: Long = 0L
 )
 
+@Immutable
 data class InstrumentLoadResult(
     val ok: Boolean,
     val regions: Int = 0,
@@ -52,12 +56,14 @@ data class InstrumentLoadResult(
     val unsupportedOpcodes: List<String> = emptyList()
 )
 
+@Immutable
 data class Sf2Preset(
     val name: String,
     val bank: Int,
     val program: Int
 )
 
+@Immutable
 data class RecordingResult(
     val ok: Boolean,
     val error: String? = null,
@@ -67,6 +73,7 @@ data class RecordingResult(
     val sampleRate: Int = 0
 )
 
+@Immutable
 data class CurrentInstrument(
     val entryId: String,
     val displayName: String,

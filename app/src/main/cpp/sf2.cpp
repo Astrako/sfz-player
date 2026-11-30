@@ -366,9 +366,9 @@ public:
             result_.error = "cannot map " + path;
             return false;
         }
-        if (fileBytes <= 512ull * 1024ull * 1024ull) {
-            ::madvise(map, static_cast<size_t>(fileBytes), MADV_WILLNEED);
-        }
+        // The font is sampled lazily and the loader/prewarm path already warms
+        // the pages that are actually needed. Asking the kernel to read ahead
+        // the whole mapping here only delays the first visible load phase.
         fileSize_ = static_cast<size_t>(fileBytes);
         mapping_ = std::shared_ptr<const void>(
             static_cast<const uint8_t*>(map), MappingDeleter{fileSize_});

@@ -56,6 +56,28 @@ What to inspect:
 5. Whether the sample streamer is keeping up: compare `sfz.audio.voices`
    spikes with missing or late pages.
 
+## Baseline profile
+
+The `baselineprofile` module scaffolds startup profile generation. With a
+connected device or emulator:
+
+```bash
+./gradlew :app:generateReleaseBaselineProfile
+```
+
+Commit the generated profile under `app/src/main/baselineProfiles/` and rebuild
+the release. The profile is packaged by `androidx.profileinstaller`.
+
+## AAB and ABI splits
+
+```bash
+./gradlew :app:bundleRelease
+./gradlew :app:assembleRelease -PabiSplits=true
+```
+
+The universal APK remains the default for `dist/`; the AAB and per-ABI APKs are
+for store distribution and smaller installs.
+
 ## Load-time checks
 
 The instrument dialog reports:

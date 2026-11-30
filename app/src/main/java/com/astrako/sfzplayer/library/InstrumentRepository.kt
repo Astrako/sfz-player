@@ -1,14 +1,21 @@
 package com.astrako.sfzplayer.library
 
+import androidx.compose.runtime.Immutable
+
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.documentfile.provider.DocumentFile
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -19,6 +26,7 @@ import java.util.zip.ZipFile
 import kotlin.coroutines.coroutineContext
 import kotlin.math.max
 
+@Immutable
 data class InstrumentEntry(
     val id: String,
     val folder: String,
@@ -60,6 +68,8 @@ class InstrumentRepository(private val context: Context) {
     private val manifestFile = File(context.filesDir, "library.json")
     private val _entries = MutableStateFlow<List<InstrumentEntry>>(emptyList())
     val entries: StateFlow<List<InstrumentEntry>> = _entries.asStateFlow()
+    private val persistScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var persistJob: Job? = null
 
     init {
         rootDir.mkdirs()
@@ -535,7 +545,26 @@ class InstrumentRepository(private val context: Context) {
         }
     }
 
+    fun flush() {
+        synchronized(this) {
+            persistJob?.cancel()
+            persistJob = null
+            persistNow()
+        }
+    }
+
     private fun persist() {
+        synchronized(this) {
+            persistJob?.cancel()
+            persistJob = persistScope.launch {
+                delay(400)
+                persistNow()
+            }
+        }
+    }
+
+    @Synchronized
+    private fun persistNow() {
         val root = JSONObject()
         root.put("version", 1)
         val array = JSONArray()

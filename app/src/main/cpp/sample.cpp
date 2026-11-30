@@ -378,9 +378,7 @@ std::shared_ptr<Sample> Sample::load(const std::string& path, std::string& error
         return nullptr;
     }
     ::close(fd);
-    if (static_cast<uint64_t>(st.st_size) <= 512ull * 1024ull * 1024ull) {
-        ::madvise(map, static_cast<size_t>(st.st_size), MADV_WILLNEED);
-    }
+    // Pages are warmed selectively by Sample::prefetch / the streamer.
 
     auto sample = std::shared_ptr<Sample>(new Sample());
     sample->path_ = path;

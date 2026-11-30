@@ -1,5 +1,7 @@
 package com.astrako.sfzplayer.player
 
+import androidx.compose.runtime.Immutable
+
 import android.Manifest
 import android.app.Application
 import android.content.ActivityNotFoundException
@@ -77,6 +79,7 @@ data class Telemetry(
     }
 }
 
+@Immutable
 data class MidiControlState(
     val volume: Int = 127,
     val pan: Int = 64,
@@ -87,6 +90,7 @@ data class MidiControlState(
     val resonance: Int = 64
 )
 
+@Immutable
 data class ImportUiState(
     val active: Boolean = false,
     val zip: Boolean = false,
@@ -1676,6 +1680,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun onAppPaused() {
         saveCurrentProfileNow()
+        container.instruments.flush()
         stopMidiPlayback()
         engine.allSoundOff()
         _sustain.value = false
@@ -1696,6 +1701,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     override fun onCleared() {
         super.onCleared()
         saveCurrentProfileNow()
+        container.instruments.flush()
         profileSaveJob?.cancel()
         stopArp()
         clearChordNotes()
