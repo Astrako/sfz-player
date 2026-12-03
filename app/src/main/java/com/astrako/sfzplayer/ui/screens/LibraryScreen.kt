@@ -80,6 +80,7 @@ fun LibraryScreen(
 ) {
     BackHandler(onBack = onBack)
     val entries by viewModel.instruments.collectAsStateWithLifecycle()
+    val libraryReady by viewModel.libraryReady.collectAsStateWithLifecycle()
     val current by viewModel.currentEntry.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val demoBusy by viewModel.demoBusy.collectAsStateWithLifecycle()
@@ -159,16 +160,20 @@ fun LibraryScreen(
                     style = MaterialTheme.typography.titleLarge
                 )
                 Text(
-                    text = if (entries.isEmpty()) {
-                        stringResource(R.string.library_empty_title)
-                    } else {
-                        pluralStringResource(R.plurals.library_count, entries.size, entries.size)
+                    text = when {
+                        !libraryReady -> stringResource(R.string.library_loading)
+                        entries.isEmpty() -> stringResource(R.string.library_empty_title)
+                        else -> pluralStringResource(
+                            R.plurals.library_count,
+                            entries.size,
+                            entries.size
+                        )
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            if (loading) {
+            if (!libraryReady || loading) {
                 CircularProgressIndicator(
                     modifier = Modifier.size(20.dp),
                     strokeWidth = 2.dp
@@ -232,7 +237,9 @@ fun LibraryScreen(
                     )
                 }
             }
-            if (entries.isEmpty()) {
+            if (!libraryReady) {
+                item { LoadingLibrary() }
+            } else if (entries.isEmpty()) {
                 item {
                     EmptyLibrary(
                         onImportFolder = onImportFolder,
@@ -361,6 +368,27 @@ private fun ImportCard(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+    }
+}
+
+@Composable
+private fun LoadingLibrary() {
+    SfzCard(padding = PaddingValues(28.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(22.dp),
+                strokeWidth = 2.dp
+            )
+            Spacer(Modifier.width(12.dp))
+            Text(
+                text = stringResource(R.string.library_loading),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }
 

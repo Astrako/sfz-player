@@ -63,6 +63,88 @@ public:
     [[nodiscard]] bool sustaining() const { return stage_ == Stage::Sustain; }
     [[nodiscard]] float level() const { return level_; }
 
+    // Fills up to `frames` gain values and returns how many were produced.
+    // A return value below `frames` means the envelope finished inside the
+    // block. The generated sequence is identical to calling next() per sample.
+    int fill(float* out, int frames) {
+        if (out == nullptr || frames <= 0) return 0;
+        int produced = 0;
+        while (produced < frames) {
+            switch (stage_) {
+                case Stage::Idle:
+                case Stage::Finished:
+                    return produced;
+                case Stage::Delay: {
+                    if (remaining_ <= 0) {
+                        enterAttack();
+                        break;
+                    }
+                    const int count = std::min(frames - produced, remaining_);
+                    for (int i = 0; i < count; ++i) out[produced++] = 0.0f;
+                    remaining_ -= count;
+                    if (remaining_ <= 0) enterAttack();
+                    break;
+                }
+                case Stage::Attack:
+                    while (produced < frames && stage_ == Stage::Attack) {
+                        level_ += attackInc_;
+                        if (level_ >= 1.0f) {
+                            level_ = 1.0f;
+                            stage_ = Stage::Hold;
+                            remaining_ = holdSamples_;
+                            if (remaining_ <= 0) enterDecay();
+                        }
+                        out[produced++] = level_;
+                    }
+                    break;
+                case Stage::Hold: {
+                    if (remaining_ <= 0) {
+                        enterDecay();
+                        break;
+                    }
+                    const int count = std::min(frames - produced, remaining_);
+                    for (int i = 0; i < count; ++i) out[produced++] = 1.0f;
+                    level_ = 1.0f;
+                    remaining_ -= count;
+                    if (remaining_ <= 0) enterDecay();
+                    break;
+                }
+                case Stage::Decay:
+                    if (decaySamples_ <= 0) {
+                        level_ = sustain_;
+                        stage_ = Stage::Sustain;
+                        break;
+                    }
+                    while (produced < frames && stage_ == Stage::Decay) {
+                        level_ = sustain_ + (level_ - sustain_) * decayCoef_;
+                        if (--remaining_ <= 0) {
+                            level_ = sustain_;
+                            stage_ = Stage::Sustain;
+                        }
+                        out[produced++] = level_;
+                    }
+                    break;
+                case Stage::Sustain:
+                    for (; produced < frames; ++produced) out[produced] = sustain_;
+                    level_ = sustain_;
+                    return produced;
+                case Stage::Release:
+                    while (produced < frames) {
+                        level_ *= releaseCoef_;
+                        if (level_ < 0.0002f || --remaining_ <= 0) {
+                            level_ = 0.0f;
+                            stage_ = Stage::Finished;
+                            out[produced++] = 0.0f;
+                            return produced;
+                        }
+                        out[produced++] = level_;
+                    }
+                    break;
+            }
+        }
+        return produced;
+    }
+
     inline float next() {
         switch (stage_) {
             case Stage::Idle:

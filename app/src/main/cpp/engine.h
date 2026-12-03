@@ -309,6 +309,7 @@ private:
     };
     std::vector<RetiredPerformance> retiredPerformances_;
     std::mutex loadMutex_;
+    std::atomic<bool> streamerPaused_{false};
     std::mutex prefetchMutex_;
     struct PrefetchJob {
         std::thread thread;

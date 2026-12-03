@@ -1,6 +1,7 @@
 #include "audio_config.h"
 #include "common.h"
 #include "effects.h"
+#include "envelope.h"
 #include "recorder.h"
 #include "sf2_modulation.h"
 #include "sfz.h"
@@ -240,6 +241,42 @@ void testRecorderFormats() {
     std::cout << "recorder FLAC/OGG: ok\n";
 }
 
+void testEnvelopeFillMatchesNext() {
+    sfz::EnvelopeSpec spec;
+    spec.delay = 0.004f;
+    spec.attack = 0.01f;
+    spec.hold = 0.003f;
+    spec.decay = 0.02f;
+    spec.sustain = 0.55f;
+    spec.release = 0.03f;
+    sfz::AdsrEnvelope scalar;
+    sfz::AdsrEnvelope block;
+    scalar.configure(spec, 48000.0);
+    block.configure(spec, 48000.0);
+    scalar.noteOn();
+    block.noteOn();
+    int processed = 0;
+    bool released = false;
+    while (processed < 4000) {
+        const int chunk = std::min(37, 4000 - processed);
+        float gains[37]{};
+        const int count = block.fill(gains, chunk);
+        for (int i = 0; i < count; ++i) {
+            assert(std::fabs(scalar.next() - gains[i]) < 1.0e-5f);
+        }
+        processed += count;
+        if (!released && processed >= 400) {
+            scalar.noteOff();
+            block.noteOff();
+            released = true;
+        }
+        if (count < chunk) break;
+    }
+    assert(!scalar.active());
+    assert(!block.active());
+    std::cout << "envelope block fill: ok\n";
+}
+
 void testSfzMalformedInput() {
     const auto dir = std::filesystem::temp_directory_path() / "sfz-player-malformed-test";
     std::filesystem::create_directories(dir);
@@ -262,6 +299,7 @@ int main() {
     testBufferMath();
     testDynamicsProcessor();
     testLoFiProcessor();
+    testEnvelopeFillMatchesNext();
     testSf2ModulatorMath();
     testRecorderFormats();
     testSfzOpcodes();

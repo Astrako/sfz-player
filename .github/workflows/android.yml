@@ -40,6 +40,13 @@ jobs:
             -lm -o /tmp/sfz-player-native-tests
           /tmp/sfz-player-native-tests
 
+      - name: Native arm64 NEON compile check
+        run: |
+          NDK="${ANDROID_NDK_HOME:-$ANDROID_HOME/ndk/27.2.12479018}"
+          CXX="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang++"
+          "$CXX" -std=c++20 -O3 -Iapp/src/main/cpp \
+            -c app/src/main/cpp/voice.cpp -o /tmp/sfz-player-voice-arm64.o
+
       - name: Native audio golden test
         run: |
           gcc -std=c11 -O2 -Iapp/src/main/cpp \

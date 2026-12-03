@@ -20,7 +20,10 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.nio.file.Files
+import java.security.MessageDigest
 import java.util.UUID
 import java.util.zip.ZipFile
 import kotlin.coroutines.coroutineContext
@@ -68,12 +71,17 @@ class InstrumentRepository(private val context: Context) {
     private val manifestFile = File(context.filesDir, "library.json")
     private val _entries = MutableStateFlow<List<InstrumentEntry>>(emptyList())
     val entries: StateFlow<List<InstrumentEntry>> = _entries.asStateFlow()
+    private val _ready = MutableStateFlow(false)
+    val ready: StateFlow<Boolean> = _ready.asStateFlow()
     private val persistScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var persistJob: Job? = null
 
     init {
         rootDir.mkdirs()
-        _entries.value = readManifest()
+        persistScope.launch {
+            _entries.value = readManifest()
+            _ready.value = true
+        }
     }
 
     fun find(id: String?): InstrumentEntry? = _entries.value.firstOrNull { it.id == id }
@@ -325,6 +333,58 @@ class InstrumentRepository(private val context: Context) {
         }
     }
 
+    /**
+     * Replaces duplicate sample files with hard links. The operation is
+     * idempotent and keeps every path intact, so SFZ/SF2 regions continue to
+     * resolve while the filesystem stores only one copy per content hash.
+     */
+    fun deduplicateSamples(): Pair<Int, Long> {
+        val sampleExtensions = setOf("wav", "aif", "aiff", "flac", "ogg", "mp3")
+        val originals = mutableMapOf<String, File>()
+        var links = 0
+        var savedBytes = 0L
+        for (entry in _entries.value) {
+            entry.folderFile(context).walkTopDown().forEach { file ->
+                if (!file.isFile || file.length() < 64L * 1024L) return@forEach
+                if (file.extension.lowercase() !in sampleExtensions) return@forEach
+                val hash = sha256(file) ?: return@forEach
+                val original = originals[hash]
+                if (original == null) {
+                    originals[hash] = file
+                    return@forEach
+                }
+                if (original.absolutePath == file.absolutePath) return@forEach
+                val temp = File(file.parentFile, "${file.name}.dedup")
+                if (!file.renameTo(temp)) return@forEach
+                val linked = runCatching {
+                    Files.createLink(file.toPath(), original.toPath())
+                }.isSuccess
+                if (linked) {
+                    savedBytes += temp.length()
+                    temp.delete()
+                    ++links
+                } else if (!temp.renameTo(file)) {
+                    runCatching { temp.copyTo(file, overwrite = true) }
+                    temp.delete()
+                }
+            }
+        }
+        return links to savedBytes
+    }
+
+    private fun sha256(file: File): String? = runCatching {
+        val digest = MessageDigest.getInstance("SHA-256")
+        FileInputStream(file).use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        digest.digest().joinToString("") { "%02x".format(it) }
+    }.getOrNull()
+
     fun allSfzFiles(entry: InstrumentEntry): List<File> =
         entry.folderFile(context).walkTopDown()
             .filter {
@@ -547,6 +607,7 @@ class InstrumentRepository(private val context: Context) {
 
     fun flush() {
         synchronized(this) {
+            if (!_ready.value) return
             persistJob?.cancel()
             persistJob = null
             persistNow()
@@ -554,6 +615,7 @@ class InstrumentRepository(private val context: Context) {
     }
 
     private fun persist() {
+        if (!_ready.value) return
         synchronized(this) {
             persistJob?.cancel()
             persistJob = persistScope.launch {

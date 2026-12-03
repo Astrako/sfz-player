@@ -3,7 +3,6 @@ package com.astrako.sfzplayer.player
 import androidx.compose.runtime.Immutable
 
 import android.content.Context
-import android.os.SystemClock
 import com.astrako.sfzplayer.R
 import com.astrako.sfzplayer.audio.NativeEngine
 import com.astrako.sfzplayer.recording.MidiFileParser
@@ -21,6 +20,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.locks.LockSupport
 
 @Immutable
 data class MidiPlaybackState(
@@ -70,7 +70,7 @@ internal class MidiPlaybackController(
         }
         stop()
         val currentGeneration = ++generation
-        job = scope.launch {
+        job = scope.launch(Dispatchers.Default) {
             val bytes = withContext(Dispatchers.IO) { recordingStore.readBytes(recording) }
             if (bytes == null) {
                 android.util.Log.e(
@@ -98,7 +98,7 @@ internal class MidiPlaybackController(
                 "SfzPlayer",
                 "MIDI playback: ${sequence.events.size} events, ${sequence.durationMs} ms"
             )
-            val startedAt = SystemClock.elapsedRealtime()
+            val startedAtNs = System.nanoTime()
             _state.value = MidiPlaybackState(
                 active = true,
                 recordingKey = recording.key,
@@ -109,16 +109,22 @@ internal class MidiPlaybackController(
             ticker = launch {
                 while (isActive) {
                     delay(100)
-                    val elapsed = (SystemClock.elapsedRealtime() - startedAt)
+                    val elapsed = ((System.nanoTime() - startedAtNs) / 1_000_000L)
                         .coerceIn(0L, sequence.durationMs)
                     _state.update { it.copy(elapsedMs = elapsed) }
                 }
             }
             try {
                 for (event in sequence.events) {
-                    val remaining =
-                        startedAt + event.timeMs - SystemClock.elapsedRealtime()
-                    if (remaining > 0L) delay(remaining)
+                    val targetNs = startedAtNs + event.timeMs * 1_000_000L
+                    var remainingNs = targetNs - System.nanoTime()
+                    while (remainingNs > 2_000_000L) {
+                        delay(remainingNs / 1_000_000L - 1L)
+                        if (currentGeneration != generation) break
+                        remainingNs = targetNs - System.nanoTime()
+                    }
+                    if (currentGeneration != generation) break
+                    if (remainingNs > 0L) LockSupport.parkNanos(remainingNs)
                     if (currentGeneration != generation) break
                     dispatch(event)
                 }

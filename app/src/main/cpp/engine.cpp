@@ -335,6 +335,7 @@ std::string AudioEngine::start(int sampleRate, int desiredBufferFrames, int maxS
         voiceSteals_.store(0);
         voiceDrops_.store(0);
         streamError_.store(false);
+        streamerPaused_.store(false, std::memory_order_relaxed);
         resetAudioStats();
         if (!openStream(requestedRate, requestedFrames, deviceId, error)) {
             lastErrorCode_.store(static_cast<int>(oboe::Result::ErrorInvalidState));
@@ -711,6 +712,7 @@ std::string AudioEngine::loadInstrumentInternal(const std::string& path, int pre
     }
     loaded->slot = clampi(slot, 0, 1);
     auto toWarm = loaded;
+    streamerPaused_.store(false, std::memory_order_relaxed);
     installInstrument(loaded->slot, std::move(loaded));
     startBackgroundPrefetch(std::move(toWarm));
     loadProgress_.store(1.0f, std::memory_order_relaxed);
@@ -839,6 +841,10 @@ void AudioEngine::startBackgroundPrefetch(std::shared_ptr<Instrument> instrument
             size_t idleBytes = 0;
             size_t voiceCursor = 0;
             while (!cancel->load(std::memory_order_relaxed)) {
+                if (streamerPaused_.load(std::memory_order_relaxed)) {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(80));
+                    continue;
+                }
                 bool followed = false;
                 int followedVoices = 0;
                 size_t checked = 0;
@@ -951,10 +957,10 @@ void AudioEngine::stopBackgroundPrefetch(int slot) {
 
 void AudioEngine::trimMemory() {
     clearSf2Cache();
+    streamerPaused_.store(true, std::memory_order_relaxed);
     if (activeVoices_.load(std::memory_order_relaxed) > 0 || recorder_.active()) {
         return;
     }
-    stopBackgroundPrefetch();
     std::shared_ptr<Performance> performance;
     {
         std::lock_guard<std::mutex> lock(performanceMutex_);
@@ -1142,6 +1148,7 @@ void AudioEngine::unloadInstrument(int slot) {
 }
 
 void AudioEngine::noteOn(int note, int velocity, int channel) {
+    streamerPaused_.store(false, std::memory_order_relaxed);
     Event event;
     event.type = EventType::NoteOn;
     event.channel = static_cast<uint8_t>(clampi(channel, 0, 15));

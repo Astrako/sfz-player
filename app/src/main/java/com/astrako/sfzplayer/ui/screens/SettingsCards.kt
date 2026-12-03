@@ -1000,7 +1000,8 @@ internal fun ArpeggiatorCard(
 @Composable
 internal fun BackupSettingsCard(
     onImport: () -> Unit,
-    onExport: () -> Unit
+    onExport: () -> Unit,
+    onOptimize: () -> Unit
 ) {
     SfzCard {
         CardHeader(
@@ -1023,6 +1024,19 @@ internal fun BackupSettingsCard(
             OutlinedButton(onClick = onExport) {
                 Text(stringResource(R.string.settings_backup_export))
             }
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = stringResource(R.string.settings_library_optimize_desc),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(6.dp))
+        OutlinedButton(
+            onClick = onOptimize,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(stringResource(R.string.settings_library_optimize))
         }
     }
 }

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,10 +22,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -268,21 +267,19 @@ fun SettingsScreen(
             "about version license developer acerca versión licencia desarrollador",
             "report diagnostics reset statistics informe diagnóstico restablecer estadísticas"
         ).any { settingsMatches(search, it) }
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            if (!visible) {
+            if (!visible) item {
                 Text(
                     text = stringResource(R.string.settings_search_empty),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            if (settingsMatches(search, "audio sample rate buffer latency focus background sonido muestreo latencia fondo enfoque")) {
+            if (settingsMatches(search, "audio sample rate buffer latency focus background sonido muestreo latencia fondo enfoque")) item {
                 AudioSettingsCard(
                     settings = settings,
                     status = status,
@@ -295,7 +292,7 @@ fun SettingsScreen(
                     onResetStats = viewModel::resetAudioStats
                 )
             }
-            if (settingsMatches(search, "performance polyphony layers split transpose mode rendimiento polifonía capas transponer modo")) {
+            if (settingsMatches(search, "performance polyphony layers split transpose mode rendimiento polifonía capas transponer modo")) item {
                 PerformanceCard(
                     settings = settings,
                     status = status,
@@ -311,7 +308,7 @@ fun SettingsScreen(
                     onPerInstrument = viewModel::setPerInstrumentSettings
                 )
             }
-            if (settingsMatches(search, "theme color appearance dynamic screen tema color apariencia pantalla")) {
+            if (settingsMatches(search, "theme color appearance dynamic screen tema color apariencia pantalla")) item {
                 AppearanceCard(
                     settings = settings,
                     savedThemes = savedThemes,
@@ -327,7 +324,7 @@ fun SettingsScreen(
                     onKeepScreenOn = viewModel::setKeepScreenOn
                 )
             }
-            if (settingsMatches(search, "interface density font typography interfaz densidad fuente tipografía")) {
+            if (settingsMatches(search, "interface density font typography interfaz densidad fuente tipografía")) item {
                 InterfaceCard(
                     settings = settings,
                     onUiMode = viewModel::setUiMode,
@@ -336,7 +333,7 @@ fun SettingsScreen(
                     onFontFamily = viewModel::setUiFontFamily
                 )
             }
-            if (settingsMatches(search, "keyboard skin zoom labels octave teclado etiquetas octava")) {
+            if (settingsMatches(search, "keyboard skin zoom labels octave teclado etiquetas octava")) item {
                 KeyboardSettingsCard(
                     settings = settings,
                     onSkin = viewModel::setKeyboardSkin,
@@ -345,7 +342,7 @@ fun SettingsScreen(
                     onZoom = viewModel::setKeyboardZoom
                 )
             }
-            if (settingsMatches(search, "arpeggiator arp swing probability gate latch pattern arpegiador probabilidad patrón")) {
+            if (settingsMatches(search, "arpeggiator arp swing probability gate latch pattern arpegiador probabilidad patrón")) item {
                 ArpeggiatorCard(
                     settings = settings,
                     onEnabled = viewModel::setArpEnabled,
@@ -358,19 +355,20 @@ fun SettingsScreen(
                     onLatch = viewModel::setKeyboardLatch
                 )
             }
-            if (settingsMatches(search, "dashboard cards panel panel tarjetas")) {
+            if (settingsMatches(search, "dashboard cards panel panel tarjetas")) item {
                 DashboardSettingsCard(
                     settings = settings,
                     onCards = viewModel::setDashboardCards
                 )
             }
-            if (settingsMatches(search, "backup restore import export copia restaurar importar exportar")) {
+            if (settingsMatches(search, "backup restore import export copia restaurar importar exportar")) item {
                 BackupSettingsCard(
                     onImport = { importBackup.launch(arrayOf("application/json", "text/plain", "*/*")) },
-                    onExport = { exportBackup.launch("sfz-player-backup.json") }
+                    onExport = { exportBackup.launch("sfz-player-backup.json") },
+                    onOptimize = viewModel::optimizeLibrary
                 )
             }
-            if (settingsMatches(search, "about version license developer acerca versión licencia desarrollador")) {
+            if (settingsMatches(search, "about version license developer acerca versión licencia desarrollador")) item {
                 SfzCard {
                     CardHeader(
                         title = stringResource(R.string.settings_about),
@@ -410,7 +408,7 @@ fun SettingsScreen(
                     )
                 }
             }
-            if (settingsMatches(search, "report diagnostics reset statistics informe diagnóstico restablecer estadísticas")) {
+            if (settingsMatches(search, "report diagnostics reset statistics informe diagnóstico restablecer estadísticas")) item {
                 SettingsActionCard(
                     onShowReport = { reportDialog = true },
                     onReset = { resetDialog = true },
@@ -418,7 +416,7 @@ fun SettingsScreen(
                     hasReport = current != null
                 )            }
 
-            Spacer(Modifier.height(18.dp))
+            item { Spacer(Modifier.height(18.dp)) }
         }
     }
 }

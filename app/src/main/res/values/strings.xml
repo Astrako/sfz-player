@@ -345,6 +345,7 @@
     <!-- Library -->
     <string name="library_title">Library</string>
     <string name="library_subtitle">Instruments are copied into private app storage so samples stay available offline.</string>
+    <string name="library_loading">Loading library…</string>
     <string name="library_empty_title">Your library is empty</string>
     <string name="library_empty_body">Import a folder that contains an .sfz or .sf2 instrument, or a ZIP of that folder. Multi-mic .sfz files appear as separate instruments.</string>
     <string name="library_import_help">Supported samples: WAV, AIFF, FLAC, OGG and MP3. SFZ v1/v2 headers plus SoundFont2 (.sf2) presets, velocity layers, round-robin, release samples, loops and envelopes are supported.</string>
@@ -608,6 +609,10 @@
     <string name="settings_backup_desc">Export or restore settings, effects, presets, themes and instrument profiles.</string>
     <string name="settings_backup_import">Import backup</string>
     <string name="settings_backup_export">Export backup</string>
+    <string name="settings_library_optimize">Deduplicate sample files</string>
+    <string name="settings_library_optimize_desc">Replace identical sample files with hard links to save storage.</string>
+    <string name="library_optimize_result">Deduplicated %1$d files, saved %2$d MB</string>
+    <string name="library_optimize_none">No duplicate sample files found.</string>
     <string name="backup_exported">Backup exported</string>
     <string name="backup_export_failed">Could not export backup</string>
     <string name="backup_imported">Backup restored</string>

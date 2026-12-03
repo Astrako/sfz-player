@@ -445,6 +445,18 @@ void Voice::renderAdd(float* interleavedStereo, int frames, float pitchBendSemit
         const int64_t limit = sample_->frames();
         const bool ampSustain = ampEnvelope_.sustaining();
         const bool filterSustain = filterEnabled_ && filterEnvelope_.sustaining();
+        float envelopeGains[64];
+        int envelopeIndex = 0;
+        int envelopeCount = 0;
+        auto nextAmp = [&](float& value) {
+            if (envelopeIndex >= envelopeCount) {
+                envelopeCount = ampEnvelope_.fill(envelopeGains, 64);
+                envelopeIndex = 0;
+                if (envelopeCount <= 0) return false;
+            }
+            value = envelopeGains[envelopeIndex++];
+            return true;
+        };
         auto renderFast = [&](auto&& readFrame) {
             auto readAt = [&](double position, float& outL, float& outR) {
                 if (position <= 0.0) {
@@ -486,14 +498,14 @@ void Voice::renderAdd(float* interleavedStereo, int frames, float pitchBendSemit
                     while (position_ >= static_cast<double>(loopEnd_)) {
                         position_ -= static_cast<double>(loopLength);
                     }
-                    const float amp = ampSustain
-                                          ? ampEnvelope_.level()
-                                          : ampEnvelope_.next();
-                    prepareFilter();
-                    if (!ampSustain && !ampEnvelope_.active()) {
+                    float amp;
+                    if (ampSustain) {
+                        amp = ampEnvelope_.level();
+                    } else if (!nextAmp(amp)) {
                         active_ = false;
                         break;
                     }
+                    prepareFilter();
                     float sampleLeft, sampleRight;
                     readAt(position_, sampleLeft, sampleRight);
                     applyFilter(sampleLeft, sampleRight);
@@ -519,14 +531,14 @@ void Voice::renderAdd(float* interleavedStereo, int frames, float pitchBendSemit
                         active_ = false;
                         break;
                     }
-                    const float amp = ampSustain
-                                          ? ampEnvelope_.level()
-                                          : ampEnvelope_.next();
-                    prepareFilter();
-                    if (!ampSustain && !ampEnvelope_.active()) {
+                    float amp;
+                    if (ampSustain) {
+                        amp = ampEnvelope_.level();
+                    } else if (!nextAmp(amp)) {
                         active_ = false;
                         break;
                     }
+                    prepareFilter();
                     float sampleLeft, sampleRight;
                     readAt(position_, sampleLeft, sampleRight);
                     applyFilter(sampleLeft, sampleRight);

@@ -51,6 +51,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -188,6 +189,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     val demoBusy: StateFlow<Boolean> = _demoBusy.asStateFlow()
 
     val instruments: StateFlow<List<InstrumentEntry>> = container.instruments.entries
+    val libraryReady: StateFlow<Boolean> = container.instruments.ready
     val presets: StateFlow<List<Preset>> = container.presets.presets
 
     private val recordingStore = RecordingStore(context)
@@ -372,7 +374,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     init {
         if (settings.value.audioFocus) audioFocus.request()
         startAudioEngine()
-        restoreLastInstrument()
+        viewModelScope.launch {
+            container.instruments.ready.first { it }
+            if (_currentEntry.value == null && !_loading.value) restoreLastInstrument()
+        }
         refreshRecordings()
         viewModelScope.launch { pollTelemetry() }
         viewModelScope.launch {
@@ -1385,6 +1390,25 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setInstrumentTags(entry: InstrumentEntry, tags: String) {
         container.instruments.setTags(entry, tags.split(',').map { it.trim() })
+    }
+
+    fun optimizeLibrary() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val (files, savedBytes) = container.instruments.deduplicateSamples()
+            withContext(Dispatchers.Main) {
+                messageChannel.trySend(
+                    if (files == 0) {
+                        context.getString(R.string.library_optimize_none)
+                    } else {
+                        context.getString(
+                            R.string.library_optimize_result,
+                            files,
+                            savedBytes / (1024 * 1024)
+                        )
+                    }
+                )
+            }
+        }
     }
 
     fun setAudioFocus(enabled: Boolean) {

@@ -342,6 +342,7 @@
     <!-- Library -->
     <string name="library_title">Biblioteca</string>
     <string name="library_subtitle">Los instrumentos se copian al almacenamiento privado de la app para que las muestras estén disponibles sin conexión.</string>
+    <string name="library_loading">Cargando biblioteca…</string>
     <string name="library_empty_title">Tu biblioteca está vacía</string>
     <string name="library_empty_body">Importa una carpeta que contenga un instrumento .sfz o .sf2, o un ZIP de esa carpeta. Los .sfz con varias posiciones de micrófono aparecen como instrumentos separados.</string>
     <string name="library_import_help">Muestras compatibles: WAV, AIFF, FLAC, OGG y MP3. Se admiten cabeceras SFZ v1/v2, presets SoundFont2 (.sf2), capas de velocidad, round-robin, muestras de release, bucles y envolventes.</string>
@@ -605,6 +606,10 @@
     <string name="settings_backup_desc">Exporta o restaura ajustes, efectos, presets, temas y perfiles de instrumento.</string>
     <string name="settings_backup_import">Importar copia</string>
     <string name="settings_backup_export">Exportar copia</string>
+    <string name="settings_library_optimize">Deduplicar muestras</string>
+    <string name="settings_library_optimize_desc">Sustituye archivos de muestra idénticos por enlaces duros para ahorrar espacio.</string>
+    <string name="library_optimize_result">%1$d archivos deduplicados, %2$d MB ahorrados</string>
+    <string name="library_optimize_none">No se han encontrado muestras duplicadas.</string>
     <string name="backup_exported">Copia exportada</string>
     <string name="backup_export_failed">No se pudo exportar la copia</string>
     <string name="backup_imported">Copia restaurada</string>
